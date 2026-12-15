@@ -22,14 +22,14 @@ export default defineConfig({
     },
   ],
 
-  webServer: process.env.CI
-    ? undefined
-    : {
-        command: `pnpm exec next dev -p ${process.env.E2E_PORT || '3100'}`,
-        url: `http://localhost:${process.env.E2E_PORT || '3100'}`,
-        reuseExistingServer: !process.env.CI,
-        timeout: 120 * 1000,
-      },
+  // Always start the dev server (Sprint 08 CI fix: the old CI branch set
+  // webServer=undefined and nothing ever listened in CI).
+  webServer: {
+    command: `pnpm exec next dev -p ${process.env.E2E_PORT || '3100'}`,
+    url: `http://localhost:${process.env.E2E_PORT || '3100'}`,
+    reuseExistingServer: !process.env.CI,
+    timeout: 180 * 1000,
+  },
 
   timeout: 30 * 1000,
   expect: {

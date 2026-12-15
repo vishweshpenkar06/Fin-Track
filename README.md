@@ -104,6 +104,12 @@ cp .env.example .env.local
 # 4. Edit .env.local with:
 #    DATABASE_URL=postgresql://...
 #    BETTER_AUTH_SECRET=$(openssl rand -base64 32)
+#    BETTER_AUTH_URL=http://localhost:3000
+#    CRON_SECRET=$(openssl rand -base64 32)
+
+# 5. Create schema + run all migrations (idempotent; safe to re-run)
+pnpm exec drizzle-kit push --force
+pnpm db:migrate:money-os
 ```
 
 ### Running Locally

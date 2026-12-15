@@ -119,7 +119,7 @@ async function migrate() {
         id text PRIMARY KEY,
         "householdId" text NOT NULL REFERENCES household(id) ON DELETE CASCADE,
         category text NOT NULL,
-        limit numeric NOT NULL,
+        "limit" numeric NOT NULL,
         month text NOT NULL,
         "createdAt" timestamp NOT NULL DEFAULT NOW(),
         "updatedAt" timestamp NOT NULL DEFAULT NOW()

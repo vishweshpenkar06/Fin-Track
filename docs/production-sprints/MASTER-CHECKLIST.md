@@ -68,13 +68,13 @@ Progress: update the count line after each sprint checkpoint.
 - [x] **Checkpoint: 07-tests-ci-hardening** — Sprint 07
 
 ## 08-zero-bills-deploy
-- [ ] Task 8.1 — Re-verify free-tier terms (dated evidence)
-- [ ] Task 8.2 — Production config (Vercel + Neon + Resend)
-- [ ] Task 8.3 — Env checklist + start-from-clean proof
-- [ ] Task 8.4 — Health endpoint + usage alarms (₹0 early-warning)
-- [ ] Task 8.5 — Rollback runbook + drill
-- [ ] Task 8.6 — Error visibility without paid SaaS
-- [ ] **Checkpoint: 08-zero-bills-deploy** — Sprint 08
+- [x] Task 8.1 — Re-verify free-tier terms (dated evidence)
+- [x] Task 8.2 — Production config (Vercel + Neon + Resend)
+- [x] Task 8.3 — Env checklist + start-from-clean proof
+- [x] Task 8.4 — Health endpoint + usage alarms (₹0 early-warning)
+- [x] Task 8.5 — Rollback runbook + drill
+- [x] Task 8.6 — Error visibility without paid SaaS
+- [x] **Checkpoint: 08-zero-bills-deploy** — Sprint 08
 
 ## 09-launch
 - [ ] Task 9.1 — Final release gate (the checklist is the product)
