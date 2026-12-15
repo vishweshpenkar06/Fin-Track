@@ -1,5 +1,8 @@
 'use client'
 
+import { useCurrency } from '@/components/currency-provider'
+import { formatMoney, currencySymbol } from '@/lib/format'
+
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import {
@@ -25,6 +28,7 @@ import {
   type HouseholdDetails,
 } from '@/app/actions/household'
 import { getExpenses } from '@/app/actions/expenses'
+import { getCurrentUser } from '@/app/actions/settings'
 import { CATEGORIES, EXPENSE_CATEGORIES } from '@/lib/categories'
 import { getCurrentMonth } from '@/lib/date-utils'
 import type { Expense } from '@/lib/types'
@@ -40,6 +44,9 @@ interface HouseholdOption {
 }
 
 export default function HouseholdPage() {
+  const currency = useCurrency()
+  const fmt = (v: number) => formatMoney(v, currency)
+  const symbol = currencySymbol(currency)
   const [households, setHouseholds] = useState<HouseholdOption[]>([])
   const [activeId, setActiveId] = useState('')
   const [details, setDetails] = useState<HouseholdDetails | null>(null)
@@ -52,6 +59,7 @@ export default function HouseholdPage() {
   const [createName, setCreateName] = useState('')
   const [joinCode, setJoinCode] = useState('')
   const [budgetForm, setBudgetForm] = useState({ category: 'Groceries', limit: '' })
+  const [currentUserId, setCurrentUserId] = useState('')
 
   const refreshHouseholds = async (preferredId?: string) => {
     const rows = await getHouseholds()
@@ -79,15 +87,20 @@ export default function HouseholdPage() {
         const params = new URLSearchParams(window.location.search)
         const invite = params.get('invite')
 
+        // Sprint 06 Task 6.3: after joining, view the JOINED household — not
+        // whatever the pre-join query/localStorage pointed at.
+        let targetId = params.get('householdId') || undefined
         if (invite) {
           const joined = await joinHousehold(invite)
           window.history.replaceState({}, '', `/household?householdId=${joined.id}`)
+          targetId = joined.id
         }
 
-        const queryId = params.get('householdId') || undefined
-        const next = await refreshHouseholds(queryId)
+        const next = await refreshHouseholds(targetId)
         if (next) await loadDetails(next)
         setMyExpenses(await getExpenses())
+        const me = await getCurrentUser()
+        if (me?.id) setCurrentUserId(me.id)
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Could not load household.')
       } finally {
@@ -104,6 +117,31 @@ export default function HouseholdPage() {
       setError(err instanceof Error ? err.message : 'Could not load household.')
     )
   }, [activeId, month])
+
+  // Sprint 06: header switcher pushes ?householdId= while already on this
+  // page — react to it (custom event from the switcher + popstate fallback).
+  useEffect(() => {
+    const applyQuery = () => {
+      const id = new URLSearchParams(window.location.search).get('householdId')
+      if (id && id !== activeId) {
+        setActiveId(id)
+        localStorage.setItem(STORAGE_KEY, id)
+      }
+    }
+    const onCustom = (event: Event) => {
+      const id = (event as CustomEvent<string>).detail
+      if (id) {
+        setActiveId(id)
+        localStorage.setItem(STORAGE_KEY, id)
+      }
+    }
+    window.addEventListener('popstate', applyQuery)
+    window.addEventListener('fintrack:household-switch', onCustom)
+    return () => {
+      window.removeEventListener('popstate', applyQuery)
+      window.removeEventListener('fintrack:household-switch', onCustom)
+    }
+  }, [activeId])
 
   const handleCreate = async () => {
     setBusy(true)
@@ -207,7 +245,10 @@ export default function HouseholdPage() {
           <input
             type="month"
             value={month}
-            onChange={(event) => setMonth(event.target.value)}
+            onChange={(event) => {
+              // Sprint 06: clearing the month input must not fire NaN-range queries.
+              if (event.target.value) setMonth(event.target.value)
+            }}
             className="px-3 py-2 bg-input border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"
             aria-label="Budget month"
           />
@@ -343,13 +384,13 @@ export default function HouseholdPage() {
               <div className="flex items-center gap-2 text-sm text-muted">
                 <Wallet className="w-4 h-4" /> Household budget
               </div>
-              <p className="text-2xl font-bold mt-2">₹{totalBudget.toFixed(2)}</p>
+              <p className="text-2xl font-bold mt-2">{fmt(totalBudget)}</p>
             </div>
             <div className="card p-5">
               <div className="flex items-center gap-2 text-sm text-muted">
                 <Wallet className="w-4 h-4" /> Shared spend
               </div>
-              <p className="text-2xl font-bold mt-2">₹{totalSpent.toFixed(2)}</p>
+              <p className="text-2xl font-bold mt-2">{fmt(totalSpent)}</p>
             </div>
             <div className="card p-5">
               <div className="flex items-center gap-2 text-sm text-muted">
@@ -373,6 +414,7 @@ export default function HouseholdPage() {
                     </div>
                     <label className="flex items-center gap-2 text-sm text-muted">
                       Weight
+                      {details.household.ownerId === currentUserId ? (
                       <input
                         type="number"
                         min="0"
@@ -381,19 +423,27 @@ export default function HouseholdPage() {
                         defaultValue={member.shareWeight}
                         onBlur={(event) => {
                           const weight = parseFloat(event.target.value)
-                          if (!Number.isFinite(weight) || weight === member.shareWeight) return
+                          if (!Number.isFinite(weight) || weight === member.shareWeight) {
+                            event.target.value = String(member.shareWeight)
+                            return
+                          }
                           updateMemberWeight({
                             householdId: details.household.id,
                             userId: member.userId,
                             weight,
                           })
                             .then(() => loadDetails(details.household.id, month))
-                            .catch((err) =>
+                            .catch((err) => {
+                              // Reset the uncontrolled input to the saved value.
+                              event.target.value = String(member.shareWeight)
                               setError(err instanceof Error ? err.message : 'Could not update weight.')
-                            )
+                            })
                         }}
                         className="w-16 px-2 py-1 bg-input border border-border rounded-lg"
                       />
+                      ) : (
+                        <span>{member.shareWeight}</span>
+                      )}
                     </label>
                   </li>
                 ))}
@@ -407,7 +457,7 @@ export default function HouseholdPage() {
                   <li key={balance.userId} className="flex items-center justify-between">
                     <span>{balance.name}</span>
                     <span className={balance.balance >= 0 ? 'text-secondary' : 'text-destructive'}>
-                      {balance.balance >= 0 ? '+' : '-'}₹{Math.abs(balance.balance).toFixed(2)}
+                      {balance.balance >= 0 ? '+' : '-'}{fmt(Math.abs(balance.balance))}
                     </span>
                   </li>
                 ))}
@@ -420,7 +470,7 @@ export default function HouseholdPage() {
                     <p key={`${transfer.fromUserId}-${transfer.toUserId}`} className="text-sm">
                       <span className="font-medium">{transfer.fromName}</span> owes{' '}
                       <span className="font-medium">{transfer.toName}</span>{' '}
-                      <span className="text-primary font-semibold">₹{transfer.amount.toFixed(2)}</span>
+                      <span className="text-primary font-semibold">{fmt(transfer.amount)}</span>
                     </p>
                   ))}
                 </div>
@@ -449,7 +499,7 @@ export default function HouseholdPage() {
                 step="0.01"
                 value={budgetForm.limit}
                 onChange={(event) => setBudgetForm({ ...budgetForm, limit: event.target.value })}
-                placeholder="Monthly limit (₹)"
+                placeholder={`Monthly limit (${symbol})`}
                 aria-label="Budget limit"
                 className="px-3 py-2 bg-input border border-border rounded-lg"
               />
@@ -473,7 +523,7 @@ export default function HouseholdPage() {
                       <div className="flex items-center justify-between text-sm">
                         <span className="font-medium">{budget.category}</span>
                         <span className="text-muted">
-                          ₹{budget.spent.toFixed(2)} / ₹{budget.limit.toFixed(2)}
+                          {fmt(budget.spent)} / {fmt(budget.limit)}
                         </span>
                         <button
                           onClick={() =>
@@ -517,7 +567,7 @@ export default function HouseholdPage() {
                         </p>
                       </div>
                       <div className="text-right">
-                        <p className="font-semibold text-sm">₹{item.amount.toFixed(2)}</p>
+                        <p className="font-semibold text-sm">{fmt(item.amount)}</p>
                         <button
                           onClick={() => handleShare(item.id, null)}
                           className="text-xs text-muted hover:text-destructive"
@@ -546,7 +596,7 @@ export default function HouseholdPage() {
                         </p>
                       </div>
                       <div className="text-right">
-                        <p className="font-semibold text-sm">₹{parseFloat(item.amount).toFixed(2)}</p>
+                        <p className="font-semibold text-sm">{fmt(parseFloat(item.amount))}</p>
                         <button
                           onClick={() => handleShare(item.id, details.household.id)}
                           disabled={busy}

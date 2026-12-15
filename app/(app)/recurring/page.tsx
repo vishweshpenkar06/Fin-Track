@@ -1,5 +1,8 @@
 'use client'
 
+import { useCurrency } from '@/components/currency-provider'
+import { formatMoney } from '@/lib/format'
+
 import { useState, useEffect } from 'react'
 import {
   AlertTriangle,
@@ -28,6 +31,8 @@ function dueLabel(days: number): string {
 }
 
 export default function RecurringPage() {
+  const currency = useCurrency()
+  const fmt = (v: number) => formatMoney(v, currency)
   const [series, setSeries] = useState<StoredRecurring[]>([])
   const [bills, setBills] = useState<StoredRecurring[]>([])
   const [monthlyTotal, setMonthlyTotal] = useState(0)
@@ -76,8 +81,13 @@ export default function RecurringPage() {
   }
 
   const handleDismiss = async (id: string) => {
-    await markRecurringInactive(id)
-    await load()
+    try {
+      setError('')
+      await markRecurringInactive(id)
+      await load()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not dismiss this series.')
+    }
   }
 
   const cancelCandidates = series.filter(
@@ -135,7 +145,7 @@ export default function RecurringPage() {
             <p className="font-medium">Due in the next 3 days</p>
             <p className="text-sm text-muted">
               {dueSoon
-                .map((bill) => `${bill.merchantPattern} (₹${bill.averageAmount.toFixed(2)})`)
+                .map((bill) => `${bill.merchantPattern} (${fmt(bill.averageAmount)})`)
                 .join(' · ')}
             </p>
           </div>
@@ -148,9 +158,9 @@ export default function RecurringPage() {
             <Wallet className="w-4 h-4" />
             Monthly recurring cost
           </div>
-          <p className="text-2xl font-bold mt-2">₹{monthlyTotal.toFixed(2)}</p>
+          <p className="text-2xl font-bold mt-2">{fmt(monthlyTotal)}</p>
           <p className="text-xs text-muted mt-1">
-            ₹{(monthlyTotal * 12).toFixed(0)} per year
+            {fmt(monthlyTotal * 12)} per year
           </p>
         </div>
         <div className="card p-5">
@@ -210,7 +220,7 @@ export default function RecurringPage() {
                       </span>
                     </td>
                     <td className="px-6 py-4 text-right font-semibold">
-                      ₹{bill.averageAmount.toFixed(2)}
+                      {fmt(bill.averageAmount)}
                     </td>
                     <td className="px-6 py-4 text-right text-muted">{bill.confidence}%</td>
                   </tr>
@@ -236,7 +246,7 @@ export default function RecurringPage() {
                 <div>
                   <p className="font-medium">{item.merchantPattern}</p>
                   <p className="text-xs text-muted">
-                    ₹{item.averageAmount.toFixed(2)} / {item.frequency} · next {item.nextExpectedDate}
+                    {fmt(item.averageAmount)} / {item.frequency} · next {item.nextExpectedDate}
                   </p>
                 </div>
                 <button

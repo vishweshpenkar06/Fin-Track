@@ -12,7 +12,7 @@ import { CATEGORIES } from '@/lib/categories'
 export default function OnboardingPage() {
   const router = useRouter()
   const [step, setStep] = useState(1)
-  const [currency, setCurrency] = useState('USD')
+  const [currency, setCurrency] = useState('INR')
   const [budget, setBudget] = useState('')
   const [category, setCategory] = useState('Groceries')
   const [loading, setLoading] = useState(false)
@@ -21,9 +21,13 @@ export default function OnboardingPage() {
   const handleNext = async () => {
     if (step === 1) {
       try {
+        setError('')
         await updateUserCurrency(currency)
       } catch (err) {
+        // Sprint 06: never advance on a failed save — show why and stay.
+        setError(err instanceof Error ? err.message : 'Could not save your currency. Try again.')
         console.error('Failed to save currency:', err)
+        return
       }
     }
     if (step < 2) {
@@ -36,15 +40,23 @@ export default function OnboardingPage() {
   const handleSkip = async () => {
     if (step === 1) {
       try {
+        setError('')
         await updateUserCurrency(currency)
       } catch (err) {
+        setError(err instanceof Error ? err.message : 'Could not save your currency. Try again.')
         console.error('Failed to save currency:', err)
+        return
       }
     }
     router.push('/dashboard')
   }
 
   const handleCreateBudgetAndRedirect = async () => {
+    if (step === 2 && !budget) {
+      // Optional budget skipped: onboarding is complete (currency saved step 1).
+      router.push('/dashboard')
+      return
+    }
     if (step === 2 && budget) {
       try {
         setLoading(true)
@@ -101,12 +113,17 @@ export default function OnboardingPage() {
           <div className="card p-8 space-y-6">
             {step === 1 && (
               <>
+                {error && (
+                  <div className="bg-destructive/10 border border-destructive/30 rounded-lg p-3 text-destructive text-sm">
+                    {error}
+                  </div>
+                )}
                 <div>
                   <h1 className="text-2xl font-bold">Set Your Currency</h1>
                   <p className="text-muted text-sm mt-1">Choose your default currency for all transactions</p>
                 </div>
                 <div className="space-y-3">
-                  {['USD', 'EUR', 'GBP', 'CAD', 'AUD'].map((c) => (
+                  {['INR', 'USD', 'EUR', 'GBP', 'CAD', 'AUD'].map((c) => (
                     <button
                       key={c}
                       onClick={() => setCurrency(c)}
@@ -182,7 +199,7 @@ export default function OnboardingPage() {
               <button
                 onClick={handleNext}
                 className="flex-1 btn-primary inline-flex items-center justify-center gap-2 disabled:opacity-50"
-                disabled={loading || (step === 2 && !budget)}
+                disabled={loading}
               >
                 {loading ? (
                   <>
@@ -191,7 +208,7 @@ export default function OnboardingPage() {
                   </>
                 ) : (
                   <>
-                    {step === 2 ? 'Get Started' : 'Next'}
+                    {step === 2 ? (budget ? 'Get Started' : 'Skip for now') : 'Next'}
                     <ArrowRight className="w-4 h-4" />
                   </>
                 )}

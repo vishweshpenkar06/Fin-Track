@@ -1,4 +1,4 @@
-import { and, eq, gte, inArray, lte, isNull } from 'drizzle-orm'
+import { and, eq, gte, inArray, lte, isNull, isNotNull } from 'drizzle-orm'
 import { subYears } from 'date-fns'
 import { db } from '@/lib/db'
 import { expense, recurringSeries } from '@/lib/db/schema'
@@ -44,6 +44,22 @@ export async function syncRecurringSeriesForUser(userId: string): Promise<Detect
   const detected = detectRecurring(transactions)
   const now = new Date()
 
+  // Sprint 06 Task 6.4: cluster identity includes an amount bucket so two
+  // amount clusters under one merchant (Netflix 199 vs 649) coexist instead
+  // of overwriting each other; dismissed series stay dismissed across syncs.
+  const bucketFor = (amount: number) => Math.round(amount / 50) * 50
+  const dismissedRows = await db
+    .select({
+      merchantPattern: recurringSeries.merchantPattern,
+      frequency: recurringSeries.frequency,
+      amountBucket: recurringSeries.amountBucket,
+    })
+    .from(recurringSeries)
+    .where(and(eq(recurringSeries.userId, userId), isNotNull(recurringSeries.dismissedAt)))
+  const dismissedKeys = new Set(
+    dismissedRows.map((r) => `${r.merchantPattern}|${r.frequency}|${r.amountBucket}`)
+  )
+
   await db
     .update(expense)
     .set({ isRecurring: false, recurringFrequency: null, updatedAt: now })
@@ -55,6 +71,10 @@ export async function syncRecurringSeriesForUser(userId: string): Promise<Detect
     .where(eq(recurringSeries.userId, userId))
 
   for (const series of detected) {
+    const amountBucket = bucketFor(series.averageAmount)
+    if (dismissedKeys.has(`${series.merchantPattern}|${series.frequency}|${amountBucket}`)) {
+      continue
+    }
     await db
       .insert(recurringSeries)
       .values({
@@ -68,12 +88,18 @@ export async function syncRecurringSeriesForUser(userId: string): Promise<Detect
         nextExpectedDate: series.nextExpectedDate,
         occurrences: series.occurrences,
         confidence: series.confidence,
+        amountBucket,
         active: true,
         createdAt: now,
         updatedAt: now,
       })
       .onConflictDoUpdate({
-        target: [recurringSeries.userId, recurringSeries.merchantPattern],
+        target: [
+          recurringSeries.userId,
+          recurringSeries.merchantPattern,
+          recurringSeries.frequency,
+          recurringSeries.amountBucket,
+        ],
         set: {
           category: series.category,
           frequency: series.frequency,

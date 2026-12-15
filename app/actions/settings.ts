@@ -25,7 +25,10 @@ export async function getCurrentUser() {
 
 export async function updateUserCurrency(currency: string) {
   const userId = await getUserId()
-  await db.update(user).set({ currency, updatedAt: new Date() }).where(eq(user.id, userId))
+  await db
+    .update(user)
+    .set({ currency, onboardingCompleted: true, updatedAt: new Date() })
+    .where(eq(user.id, userId))
   revalidatePath('/dashboard')
   revalidatePath('/reports')
   revalidatePath('/settings')

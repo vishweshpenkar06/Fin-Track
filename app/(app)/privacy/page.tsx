@@ -184,10 +184,24 @@ export default function PrivacyPage() {
           <div className="flex items-center gap-2">
             {!online && <Wifi className="w-4 h-4 text-budget-warning" />}
             <button
-              onClick={() => {
+              onClick={async () => {
                 const next = !localEnabled
                 setLocalFirstEnabled(next)
                 setLocalEnabled(next)
+                // Sprint 06: actually (un)register the service worker now —
+                // the provider only registers on mount when already enabled.
+                try {
+                  if (next) {
+                    if ('serviceWorker' in navigator) {
+                      await navigator.serviceWorker.register('/sw.js')
+                    }
+                  } else if ('serviceWorker' in navigator) {
+                    const reg = await navigator.serviceWorker.getRegistration()
+                    await reg?.unregister()
+                  }
+                } catch {
+                  // Registration is best-effort; local-first still works online.
+                }
                 setMessage(
                   next
                     ? 'Local-first enabled. Reloading...'

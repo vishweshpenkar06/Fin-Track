@@ -150,3 +150,28 @@ describe('AI Predictor - calculateBudgetRecommendation', () => {
     expect(consistentResult.confidence).toBeGreaterThan(inconsistentResult.confidence)
   })
 })
+
+describe('Sprint 06 predictor fixes', () => {
+  it('does not call [100, 1000, 100] increasing (latest month fell)', async () => {
+    const { predictNextMonthSpending } = await import('@/lib/ai/predictor')
+    const r = predictNextMonthSpending([
+      { month: '2026-01', total: 100 },
+      { month: '2026-02', total: 1000 },
+      { month: '2026-03', total: 100 },
+    ])
+    expect(r.trend).toBe('decreasing')
+  })
+
+  it('zero-fills missing months before regressing (Jan + Mar only)', async () => {
+    const { fillMissingMonths } = await import('@/lib/ai/predictor')
+    const filled = fillMissingMonths([
+      { month: '2026-01', total: 500 },
+      { month: '2026-03', total: 700 },
+    ])
+    expect(filled).toEqual([
+      { month: '2026-01', total: 500 },
+      { month: '2026-02', total: 0 },
+      { month: '2026-03', total: 700 },
+    ])
+  })
+})

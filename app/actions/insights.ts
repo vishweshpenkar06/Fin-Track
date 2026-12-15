@@ -5,6 +5,8 @@ import { expense, budget } from '@/lib/db/schema'
 import { and, eq, gte, lte, isNull } from 'drizzle-orm'
 import { getUserId } from '@/lib/auth-utils'
 import { formatLocalDate } from '@/lib/date-utils'
+import { formatMoney } from '@/lib/format'
+import { user } from '@/lib/db/schema'
 
 interface Insight {
   type: 'spending' | 'budget-suggestion' | 'anomaly'
@@ -29,6 +31,9 @@ function getMonthDateRange(monthsAgo = 0) {
 
 export async function generateInsights(): Promise<Insight[]> {
   const userId = await getUserId()
+  const [me] = await db.select({ currency: user.currency }).from(user).where(eq(user.id, userId)).limit(1)
+  const currency = me?.currency ?? 'INR'
+  const fmt = (v: number) => formatMoney(v, currency)
   const insights: Insight[] = []
 
   // Get current and last month's date ranges
@@ -85,7 +90,7 @@ export async function generateInsights(): Promise<Insight[]> {
         insights.push({
           type: 'spending',
           title: 'Increased Spending',
-          description: `You spent ${formatted}% more on ${category} this month ($${currentAmount.toFixed(2)}) compared to last month ($${lastAmount.toFixed(2)}).`,
+          description: `You spent ${formatted}% more on ${category} this month (${fmt(currentAmount)}) compared to last month (${fmt(lastAmount)}).`,
           category,
           severity: 'warning',
         })
@@ -119,7 +124,7 @@ export async function generateInsights(): Promise<Insight[]> {
       insights.push({
         type: 'budget-suggestion',
         title: 'Set a Budget',
-        description: `You've had ${count} transactions in ${category} this month (averaging $${avgMonthlySpend.toFixed(2)}). Consider setting a budget of $${suggestedBudget} for this category.`,
+        description: `You've had ${count} transactions in ${category} this month (averaging ${fmt(avgMonthlySpend)}). Consider setting a budget of ${fmt(suggestedBudget)} for this category.`,
         category,
         amount: suggestedBudget,
         severity: 'info',
@@ -150,7 +155,7 @@ export async function generateInsights(): Promise<Insight[]> {
       insights.push({
         type: 'anomaly',
         title: 'Unusual Transaction',
-        description: `Your $${amount.toFixed(2)} ${exp.category} expense is unusually large (3x your average of $${stats.avg.toFixed(2)}). Double-check this transaction${exp.description ? ` (${exp.description})` : ''}.`,
+        description: `Your ${fmt(amount)} ${exp.category} expense is unusually large (3x your average of ${fmt(stats.avg)}). Double-check this transaction${exp.description ? ` (${exp.description})` : ''}.`,
         category: exp.category,
         amount,
         severity: 'alert',

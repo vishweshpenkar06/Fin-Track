@@ -1,5 +1,8 @@
 'use client'
 
+import { useCurrency } from '@/components/currency-provider'
+import { formatMoney, currencySymbol } from '@/lib/format'
+
 import { useState, useEffect } from 'react'
 import { Plus, Edit2, Trash2, Target, Loader2, TrendingUp } from 'lucide-react'
 import { getGoals, addGoal, updateGoal, deleteGoal } from '@/app/actions/goals'
@@ -16,6 +19,9 @@ interface Goal {
 }
 
 export default function GoalsPage() {
+  const currency = useCurrency()
+  const fmt = (v: number) => formatMoney(v, currency)
+  const symbol = currencySymbol(currency)
   const [goals, setGoals] = useState<Goal[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -108,7 +114,7 @@ export default function GoalsPage() {
   }
 
   const handleAddProgress = async (g: Goal) => {
-    const amount = prompt('Add progress amount ($):')
+    const amount = prompt(`Add progress amount (${symbol}):`)
     const parsed = amount ? parseFloat(amount) : NaN
     if (!Number.isFinite(parsed) || parsed <= 0) {
       if (amount) setError('Enter a progress amount greater than 0.')
@@ -149,11 +155,11 @@ export default function GoalsPage() {
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="card p-6 space-y-2">
           <p className="text-muted text-sm">Total Target</p>
-          <p className="text-3xl font-bold">${totalTarget.toFixed(2)}</p>
+          <p className="text-3xl font-bold">{fmt(totalTarget)}</p>
         </div>
         <div className="card p-6 space-y-2">
           <p className="text-muted text-sm">Total Saved</p>
-          <p className="text-3xl font-bold text-secondary">${totalSaved.toFixed(2)}</p>
+          <p className="text-3xl font-bold text-secondary">{fmt(totalSaved)}</p>
         </div>
         <div className="card p-6 space-y-2">
           <p className="text-muted text-sm">Overall Progress</p>
@@ -196,8 +202,8 @@ export default function GoalsPage() {
 
                 <div className="space-y-2">
                   <div className="flex items-center justify-between text-sm">
-                    <span className="text-muted">${current.toFixed(2)} saved</span>
-                    <span className="font-semibold">${target.toFixed(2)} target</span>
+                    <span className="text-muted">{fmt(current)} saved</span>
+                    <span className="font-semibold">{fmt(target)} target</span>
                   </div>
                   <div className="w-full bg-input rounded-full h-3 overflow-hidden">
                     <div

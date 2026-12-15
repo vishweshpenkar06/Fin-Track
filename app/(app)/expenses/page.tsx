@@ -1,5 +1,8 @@
 'use client'
 
+import { useCurrency } from '@/components/currency-provider'
+import { formatMoney } from '@/lib/format'
+
 import { useState, useEffect } from 'react'
 import { Search, Plus, Edit2, Trash2, Calendar, Loader2 } from 'lucide-react'
 import { getExpenses, addExpense, updateExpense, deleteExpense } from '@/app/actions/expenses'
@@ -15,6 +18,8 @@ import { CATEGORIES } from '@/lib/categories'
 import type { Expense } from '@/lib/types'
 
 export default function ExpensesPage() {
+  const currency = useCurrency()
+  const fmt = (v: number) => formatMoney(v, currency)
   const [expenses, setExpenses] = useState<Expense[]>([])
   const [searchTerm, setSearchTerm] = useState('')
   const [selectedCategory, setSelectedCategory] = useState('All')
@@ -283,7 +288,7 @@ export default function ExpensesPage() {
                       </span>
                     </td>
                     <td className="px-6 py-4 text-muted text-sm">{exp.date}</td>
-                    <td className="px-6 py-4 font-semibold text-right">-${parseFloat(exp.amount).toFixed(2)}</td>
+                    <td className="px-6 py-4 font-semibold text-right">-{fmt(parseFloat(exp.amount))}</td>
                     <td className="px-6 py-4 text-right">
                       <div className="flex items-center justify-end gap-2">
                         <button

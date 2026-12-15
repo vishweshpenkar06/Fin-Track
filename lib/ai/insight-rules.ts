@@ -1,4 +1,5 @@
 import { formatLocalDate } from '@/lib/date-utils'
+import { formatMoney } from '@/lib/format'
 import { detectSpendingAnomalies, predictNextMonthSpending } from './predictor'
 import type { AIInsight, InsightEvidence } from './insight-types'
 
@@ -35,13 +36,11 @@ export interface InsightInput {
   budgets: InsightBudget[]
   recurring: InsightRecurring[]
   today?: string
+  /** Display currency for money strings (Sprint 06); defaults to INR. */
+  currency?: string
 }
 
 const DISCRETIONARY = ['Dining', 'Entertainment', 'Shopping', 'Subscriptions', 'Transport']
-
-function money(value: number): string {
-  return `₹${value.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`
-}
 
 function monthKey(date: string): string {
   return date.slice(0, 7)
@@ -73,6 +72,7 @@ function categoryTotals(transactions: InsightTransaction[]): Map<string, { total
 }
 
 export function buildInsights(input: InsightInput): AIInsight[] {
+  const money = (value: number): string => formatMoney(value, input.currency ?? 'INR')
   const today = input.today ?? formatLocalDate(new Date())
   const month = today.slice(0, 7)
   const lastMonth = previousMonth(month)

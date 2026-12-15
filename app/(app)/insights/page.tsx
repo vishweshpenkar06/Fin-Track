@@ -1,13 +1,20 @@
 'use client'
 
+import { useCurrency } from '@/components/currency-provider'
+import { formatMoney } from '@/lib/format'
+
 import { useState, useEffect } from 'react'
+import ErrorBanner from '@/components/error-banner'
 import Link from 'next/link'
 import { Brain, TrendingUp, AlertTriangle, Lightbulb, Loader2, Sparkles } from 'lucide-react'
 import { getAIInsights, type AIInsight } from '@/app/actions/ai-insights'
 
 export default function InsightsPage() {
+  const currency = useCurrency()
+  const fmt = (v: number) => formatMoney(v, currency)
   const [insights, setInsights] = useState<AIInsight[]>([])
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
 
   useEffect(() => { loadInsights() }, [])
 
@@ -16,8 +23,9 @@ export default function InsightsPage() {
     try {
       const data = await getAIInsights()
       setInsights(data)
-    } catch (error) {
-      console.error('Failed to load insights:', error)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load insights.')
+      console.error('Failed to load insights:', err)
     } finally {
       setLoading(false)
     }
@@ -42,6 +50,7 @@ export default function InsightsPage() {
 
   return (
     <div className="space-y-6">
+      {error && <ErrorBanner message={error} onRetry={() => void loadInsights()} />}
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-3xl font-bold flex items-center gap-2">
@@ -81,7 +90,7 @@ export default function InsightsPage() {
                   <p className="text-sm text-muted">{insight.description}</p>
                   {insight.amount !== undefined && (
                     <p className="text-lg font-bold mt-2">
-                      ₹{insight.amount.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                      {fmt(insight.amount)}
                     </p>
                   )}
                   {insight.evidence.length > 0 && (

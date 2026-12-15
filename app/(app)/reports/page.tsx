@@ -1,10 +1,14 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useCurrency } from '@/components/currency-provider'
+import { formatMoney } from '@/lib/format'
+
+import { useState, useEffect, useRef } from 'react'
 import { PieChart, Pie, Cell, LineChart, Line, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts'
 import { Calendar } from 'lucide-react'
 import { getSpendingByCategory, getSpendingOverTime, getIncomeVsExpense, getCategoryBreakdown } from '@/app/actions/reports'
 import { CHART_COLORS_HEX, TOOLTIP_STYLE } from '@/lib/chart-colors'
+import ErrorBanner from '@/components/error-banner'
 
 interface CategoryBreakdownItem {
   category: string
@@ -32,20 +36,28 @@ interface IncomeExpenseBarItem {
 const COLORS = CHART_COLORS_HEX
 
 export default function ReportsPage() {
+  const currency = useCurrency()
+  const fmt = (v: number) => formatMoney(v, currency)
   const [categoryData, setCategoryData] = useState<PieDataItem[]>([])
   const [trendData, setTrendData] = useState<TrendDataItem[]>([])
   const [incomeExpenseData, setIncomeExpenseData] = useState<IncomeExpenseBarItem[]>([])
   const [breakdown, setBreakdown] = useState<CategoryBreakdownItem[]>([])
   const [period, setPeriod] = useState<'month' | 'year'>('month')
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const requestSeq = useRef(0)
 
   useEffect(() => {
     loadReports()
   }, [period])
 
   const loadReports = async () => {
+    // Sprint 06: sequence guard — a slow earlier response must not overwrite
+    // the period the user actually selected last.
+    const seq = ++requestSeq.current
     try {
       setLoading(true)
+      setError('')
       const [categoryRes, trendRes, incomeExpenseRes, breakdownRes] = await Promise.all([
         getSpendingByCategory(period),
         getSpendingOverTime(period),
@@ -53,6 +65,7 @@ export default function ReportsPage() {
         getCategoryBreakdown(period),
       ])
 
+      if (seq !== requestSeq.current) return
       setCategoryData(categoryRes.map(d => ({ name: d.category, value: d.amount })))
 
       // Group trend data by week if showing month, otherwise by month
@@ -78,10 +91,13 @@ export default function ReportsPage() {
         expenses: d.expense,
       })))
       setBreakdown(breakdownRes)
-    } catch (error) {
-      console.error('Failed to load reports:', error)
+    } catch (err) {
+      if (seq === requestSeq.current) {
+        setError(err instanceof Error ? err.message : 'Failed to load reports.')
+      }
+      console.error('Failed to load reports:', err)
     } finally {
-      setLoading(false)
+      if (seq === requestSeq.current) setLoading(false)
     }
   }
 
@@ -92,6 +108,7 @@ export default function ReportsPage() {
 
   return (
     <div className="space-y-6">
+      {error && <ErrorBanner message={error} onRetry={() => void loadReports()} />}
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
@@ -128,19 +145,19 @@ export default function ReportsPage() {
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="card p-6 space-y-2">
           <p className="text-muted text-sm">Total Income</p>
-          <p className="text-3xl font-bold text-secondary">${totalIncome.toFixed(2)}</p>
+          <p className="text-3xl font-bold text-secondary">{fmt(totalIncome)}</p>
           <p className="text-muted text-xs">This {period}</p>
         </div>
         <div className="card p-6 space-y-2">
           <p className="text-muted text-sm">Total Spending</p>
-          <p className="text-3xl font-bold text-destructive">${totalSpending.toFixed(2)}</p>
+          <p className="text-3xl font-bold text-destructive">{fmt(totalSpending)}</p>
           <p className="text-muted text-xs">
             {totalIncome > 0 ? `${((totalSpending / totalIncome) * 100).toFixed(1)}% of income` : 'No income recorded'}
           </p>
         </div>
         <div className="card p-6 space-y-2">
           <p className="text-muted text-sm">Saved</p>
-          <p className="text-3xl font-bold text-secondary">${Math.max(0, totalIncome - totalSpending).toFixed(2)}</p>
+          <p className="text-3xl font-bold text-secondary">{fmt(Math.max(0, totalIncome - totalSpending))}</p>
           <p className="text-muted text-xs">
             {totalIncome > 0 ? `${((1 - totalSpending / totalIncome) * 100).toFixed(1)}% savings rate` : 'No expenses yet'}
           </p>
@@ -165,7 +182,7 @@ export default function ReportsPage() {
                         cx="50%"
                         cy="50%"
                         labelLine={false}
-                        label={(entry) => `${entry.name} $${entry.value.toFixed(0)}`}
+                        label={(entry) => `${entry.name} ${fmt(entry.value)}`}
                         outerRadius={100}
                         fill={COLORS[0]}
                         dataKey="value"
@@ -176,7 +193,7 @@ export default function ReportsPage() {
                       </Pie>
                       <Tooltip
                         contentStyle={TOOLTIP_STYLE}
-                        formatter={(value) => `$${(value as number).toFixed(2)}`}
+                        formatter={(value) => formatMoney(value as number, currency)}
                       />
                     </PieChart>
                   </ResponsiveContainer>
@@ -198,7 +215,7 @@ export default function ReportsPage() {
                       <YAxis stroke="var(--muted)" style={{ fontSize: '12px' }} />
                       <Tooltip
                         contentStyle={TOOLTIP_STYLE}
-                        formatter={(value) => `$${(value as number).toFixed(2)}`}
+                        formatter={(value) => formatMoney(value as number, currency)}
                       />
                       <Legend />
                       <Line
@@ -231,7 +248,7 @@ export default function ReportsPage() {
                     <YAxis stroke="var(--muted)" style={{ fontSize: '12px' }} />
                     <Tooltip
                       contentStyle={TOOLTIP_STYLE}
-                      formatter={(value) => `$${(value as number).toFixed(2)}`}
+                      formatter={(value) => formatMoney(value as number, currency)}
                     />
                     <Legend />
                     <Bar dataKey="income" fill="var(--secondary)" name="Income" radius={[8, 8, 0, 0]} />
@@ -260,7 +277,7 @@ export default function ReportsPage() {
                         <span className="font-medium">{cat.category}</span>
                       </div>
                       <div className="text-right">
-                        <p className="font-semibold">${cat.amount.toFixed(2)}</p>
+                        <p className="font-semibold">{fmt(cat.amount)}</p>
                         <p className="text-muted text-xs">{cat.percentage}% of total</p>
                       </div>
                     </div>

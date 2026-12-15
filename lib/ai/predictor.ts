@@ -37,7 +37,37 @@ function linearRegression(data: { x: number; y: number }[]): { slope: number; in
   return { slope, intercept, r2 }
 }
 
-export function predictNextMonthSpending(monthlyData: { month: string; total: number }[]): Prediction {
+function monthIndex(month: string): number {
+  const [y, m] = month.split('-').map(Number)
+  return y * 12 + (m - 1)
+}
+
+function monthName(index: number): string {
+  const y = Math.floor(index / 12)
+  const m = (index % 12) + 1
+  return `${y}-${String(m).padStart(2, '0')}`
+}
+
+/** Zero-fill a contiguous month range: Jan+Mar spending must not regress as if consecutive. */
+export function fillMissingMonths(
+  monthlyData: { month: string; total: number }[]
+): { month: string; total: number }[] {
+  if (monthlyData.length < 2) return monthlyData
+  const byMonth = new Map(monthlyData.map((d) => [d.month, d.total]))
+  const start = monthIndex(monthlyData[0].month)
+  const end = monthIndex(monthlyData[monthlyData.length - 1].month)
+  const filled: { month: string; total: number }[] = []
+  for (let i = start; i <= end; i++) {
+    const name = monthName(i)
+    filled.push({ month: name, total: byMonth.get(name) ?? 0 })
+  }
+  return filled
+}
+
+export function predictNextMonthSpending(
+  input: { month: string; total: number }[]
+): Prediction {
+  const monthlyData = fillMissingMonths([...input].sort((a, b) => a.month.localeCompare(b.month)))
   if (monthlyData.length < 2) {
     return {
       predictedAmount: monthlyData[0]?.total ?? 0,
@@ -53,9 +83,15 @@ export function predictNextMonthSpending(monthlyData: { month: string; total: nu
   const nextX = monthlyData.length
   const predictedAmount = Math.max(0, slope * nextX + intercept)
 
-  // Determine trend
-  const recentAvg = monthlyData.slice(-3).reduce((s, d) => s + d.total, 0) / Math.min(3, monthlyData.length)
-  const olderAvg = monthlyData.slice(0, Math.max(1, monthlyData.length - 3)).reduce((s, d) => s + d.total, 0) / Math.max(1, monthlyData.length - 3)
+  // Disjoint recent-vs-prior windows (Sprint 06): for <=3 points recent is
+  // the last month vs the earlier ones; beyond that, last 3 vs the rest.
+  // No overlap in either case (the old formula double-counted month 1).
+  const recentStart =
+    monthlyData.length <= 3 ? monthlyData.length - 1 : monthlyData.length - 3
+  const recent = monthlyData.slice(recentStart)
+  const prior = monthlyData.slice(0, recentStart)
+  const recentAvg = recent.reduce((s, d) => s + d.total, 0) / recent.length
+  const olderAvg = prior.length > 0 ? prior.reduce((s, d) => s + d.total, 0) / prior.length : 0
   const changePercent = olderAvg > 0 ? ((recentAvg - olderAvg) / olderAvg) * 100 : 0
 
   let trend: 'increasing' | 'decreasing' | 'stable' = 'stable'

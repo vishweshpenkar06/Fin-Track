@@ -1,7 +1,7 @@
 'use server'
 
 import { db } from '@/lib/db'
-import { budget, expense, income } from '@/lib/db/schema'
+import { budget, expense, income, user } from '@/lib/db/schema'
 import { and, eq, gte, isNull } from 'drizzle-orm'
 import { subMonths } from 'date-fns'
 import { getUserId } from '@/lib/auth-utils'
@@ -38,7 +38,10 @@ export async function getAIInsights(): Promise<AIInsight[]> {
     getActiveRecurringSeries(userId),
   ])
 
+  const [me] = await db.select({ currency: user.currency }).from(user).where(eq(user.id, userId)).limit(1)
+
   const insights = buildInsights({
+    currency: me?.currency ?? 'INR',
     expenses: expenses.map((row) => ({
       id: row.id,
       date: row.date,

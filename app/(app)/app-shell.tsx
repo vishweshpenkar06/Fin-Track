@@ -9,6 +9,7 @@ import ThemeToggle from '@/components/theme-toggle'
 import CommandPalette from '@/components/command-palette'
 import HouseholdSwitcher from '@/components/household-switcher'
 import LocalFirstProvider from '@/components/local-first-provider'
+import { CurrencyProvider } from '@/components/currency-provider'
 import { clearLocalData } from '@/lib/local/local-first'
 
 const navItems = [
@@ -26,8 +27,10 @@ const navItems = [
 
 export default function AppShell({
   children,
+  currency,
 }: {
   children: React.ReactNode
+  currency?: string
 }) {
   const pathname = usePathname()
   const router = useRouter()
@@ -42,6 +45,7 @@ export default function AppShell({
   }
 
   return (
+    <CurrencyProvider currency={currency}>
     <div className="min-h-screen bg-background text-foreground flex">
       <CommandPalette />
       <LocalFirstProvider />
@@ -164,5 +168,6 @@ export default function AppShell({
         />
       )}
     </div>
+    </CurrencyProvider>
   )
 }

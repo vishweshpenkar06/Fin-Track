@@ -10,6 +10,7 @@ export const user = pgTable('user', {
   emailVerified: boolean('emailVerified').notNull().default(false),
   image: text('image'),
   currency: text('currency').default('USD'),
+  onboardingCompleted: boolean('onboardingCompleted').notNull().default(false),
   plan: text('plan').notNull().default('free'),
   notificationPreferences: jsonb('notificationPreferences').default({ budgetAlerts: true, weeklySummary: true, aiInsights: false }),
   createdAt: timestamp('createdAt').notNull().defaultNow(),
@@ -169,12 +170,15 @@ export const recurringSeries = pgTable('recurring_series', {
   lastDate: date('lastDate').notNull(),
   nextExpectedDate: date('nextExpectedDate').notNull(),
   occurrences: integer('occurrences').notNull().default(0),
+  // Sprint 06: amount cluster bucket so distinct amounts under one merchant coexist.
+  amountBucket: integer('amountBucket').notNull().default(0),
+  dismissedAt: timestamp('dismissedAt'),
   confidence: integer('confidence').notNull().default(0),
   active: boolean('active').notNull().default(true),
   createdAt: timestamp('createdAt').notNull().defaultNow(),
   updatedAt: timestamp('updatedAt').notNull().defaultNow(),
 }, (table) => [
-  uniqueIndex('recurring_series_userId_merchant_unique').on(table.userId, table.merchantPattern),
+  uniqueIndex('recurring_series_userid_pattern_freq_bucket_unique').on(table.userId, table.merchantPattern, table.frequency, table.amountBucket),
   index('recurring_series_userId_nextDate_idx').on(table.userId, table.nextExpectedDate),
 ])
 

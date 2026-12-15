@@ -1,5 +1,8 @@
 'use client'
 
+import { useCurrency } from '@/components/currency-provider'
+import { formatMoney } from '@/lib/format'
+
 import { useState, useEffect } from 'react'
 import { Plus, Edit2, Trash2, TrendingUp, Loader2 } from 'lucide-react'
 import { getBudgets, addBudget, updateBudget, deleteBudget } from '@/app/actions/budgets'
@@ -36,6 +39,8 @@ function getStatusColor(status: string) {
 }
 
 export default function BudgetsPage() {
+  const currency = useCurrency()
+  const fmt = (v: number) => formatMoney(v, currency)
   const [budgets, setBudgets] = useState<Budget[]>([])
   const [showAddModal, setShowAddModal] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -216,17 +221,17 @@ export default function BudgetsPage() {
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="card p-6 space-y-2">
           <p className="text-muted text-sm">Total Budget</p>
-          <p className="text-3xl font-bold">${totalBudget.toFixed(2)}</p>
+          <p className="text-3xl font-bold">{fmt(totalBudget)}</p>
           <p className="text-muted text-xs">{budgets.length} categories</p>
         </div>
         <div className="card p-6 space-y-2">
           <p className="text-muted text-sm">Total Spent</p>
-          <p className="text-3xl font-bold">${totalSpent.toFixed(2)}</p>
+          <p className="text-3xl font-bold">{fmt(totalSpent)}</p>
           <p className="text-destructive text-xs">{budgetUtilization.toFixed(0)}% utilization</p>
         </div>
         <div className="card p-6 space-y-2">
           <p className="text-muted text-sm">Remaining</p>
-          <p className="text-3xl font-bold text-secondary">${Math.max(0, totalBudget - totalSpent).toFixed(2)}</p>
+          <p className="text-3xl font-bold text-secondary">{fmt(Math.max(0, totalBudget - totalSpent))}</p>
           <p className="text-secondary text-xs">Available to spend</p>
         </div>
       </div>
@@ -287,8 +292,8 @@ export default function BudgetsPage() {
                       <span className="text-muted text-xs">({percentage.toFixed(0)}%)</span>
                     </div>
                     <div className="text-right">
-                      <p className="font-semibold text-sm">${spent.toFixed(2)} / ${limit.toFixed(2)}</p>
-                      <p className="text-muted text-xs">${Math.max(0, limit - spent).toFixed(2)} left</p>
+                      <p className="font-semibold text-sm">{fmt(spent)} / {fmt(limit)}</p>
+                      <p className="text-muted text-xs">{fmt(Math.max(0, limit - spent))} left</p>
                     </div>
                   </div>
 

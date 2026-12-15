@@ -13,9 +13,10 @@ import { getCurrentMonth, formatLocalDate } from '@/lib/date-utils'
 import { startOfMonth, subMonths } from 'date-fns'
 import SummaryCards from '@/components/summary-cards'
 import { db } from '@/lib/db'
-import { expense, income } from '@/lib/db/schema'
+import { expense, income, user } from '@/lib/db/schema'
 import { eq, and, gte, lte } from 'drizzle-orm'
 import { getUserId } from '@/lib/auth-utils'
+import { formatMoney } from '@/lib/format'
 import { getUpcomingBills } from '@/lib/ai/recurring-store'
 
 export default async function DashboardPage() {
@@ -23,6 +24,14 @@ export default async function DashboardPage() {
   if (!session?.user) redirect('/login')
 
   const userId = await getUserId()
+  const [currentUser] = await db
+    .select({ currency: user.currency, onboardingCompleted: user.onboardingCompleted })
+    .from(user)
+    .where(eq(user.id, userId))
+    .limit(1)
+  if (currentUser && !currentUser.onboardingCompleted) redirect('/onboarding')
+  const currency = currentUser?.currency ?? 'INR'
+  const fmt = (v: number) => formatMoney(v, currency)
   const currentMonth = getCurrentMonth()
   const monthStart = formatLocalDate(startOfMonth(new Date()))
 
@@ -112,7 +121,7 @@ export default async function DashboardPage() {
             <p className="font-medium">Bills due in the next 3 days</p>
             <p className="text-sm text-muted">
               {dueSoon
-                .map((bill) => `${bill.merchantPattern} (₹${bill.averageAmount.toFixed(2)})`)
+                .map((bill) => `${bill.merchantPattern} (${fmt(bill.averageAmount)})`)
                 .join(' · ')}
             </p>
           </div>
@@ -121,6 +130,7 @@ export default async function DashboardPage() {
 
       {/* Key Metrics */}
       <SummaryCards
+        currency={currency}
         balance={balance}
         totalIncome={totalIncome}
         totalExpenses={totalExpenses}
@@ -149,7 +159,7 @@ export default async function DashboardPage() {
                   <div className="flex items-center justify-between">
                     <span className="font-medium">{b.category}</span>
                     <span className={`text-sm font-semibold ${status.color}`}>
-                      ${spent.toFixed(2)} / ${limit.toFixed(2)}
+                      {fmt(spent)} / {fmt(limit)}
                     </span>
                   </div>
                   <div className="w-full bg-border rounded-full h-2 overflow-hidden">
@@ -196,7 +206,7 @@ export default async function DashboardPage() {
                 </div>
                 <div className="text-right">
                   <p className={`font-semibold ${transaction.type === 'income' ? 'text-secondary' : 'text-foreground'}`}>
-                    {transaction.type === 'income' ? '+' : '-'}${Math.abs(transaction.amount).toFixed(2)}
+                    {transaction.type === 'income' ? '+' : '-'}{fmt(Math.abs(transaction.amount))}
                   </p>
                   <p className="text-xs text-muted">{transaction.date}</p>
                 </div>

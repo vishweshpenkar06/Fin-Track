@@ -34,9 +34,10 @@ export async function getRecurringData() {
 export async function markRecurringInactive(id: string) {
   const userId = await getUserId()
 
+  // Sprint 06: dismissal persists (dismissedAt) — sync must not reactivate it.
   await db
     .update(recurringSeries)
-    .set({ active: false, updatedAt: new Date() })
+    .set({ active: false, dismissedAt: new Date(), updatedAt: new Date() })
     .where(and(eq(recurringSeries.id, id), eq(recurringSeries.userId, userId)))
 
   revalidatePath('/recurring')

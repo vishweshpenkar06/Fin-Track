@@ -1,4 +1,5 @@
 import { Resend } from 'resend'
+import { formatMoney } from '@/lib/format'
 
 interface WeeklySummaryData {
   userName: string
@@ -8,6 +9,7 @@ interface WeeklySummaryData {
   topCategories: Array<{ category: string; amount: number }>
   budgetAlerts: Array<{ category: string; spent: number; limit: number }>
   period: string
+  currency?: string
 }
 
 export async function sendWeeklySummary(data: WeeklySummaryData) {
@@ -15,20 +17,21 @@ export async function sendWeeklySummary(data: WeeklySummaryData) {
   if (!apiKey) throw new Error('RESEND_API_KEY is not configured')
 
   const resend = new Resend(apiKey)
-  const { userName, userEmail, totalSpent, totalIncome, topCategories, budgetAlerts, period } = data
+  const { userName, userEmail, totalSpent, totalIncome, topCategories, budgetAlerts, period, currency } = data
+  const fmt = (v: number) => formatMoney(v, currency ?? 'INR')
 
   const balance = totalIncome - totalSpent
   const balanceColor = balance >= 0 ? '#22C55E' : '#EF4444'
 
   const categoryRows = topCategories
-    .map(cat => `<tr><td style="padding:8px 12px;border-bottom:1px solid #e5e7eb">${cat.category}</td><td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;text-align:right">$${cat.amount.toFixed(2)}</td></tr>`)
+    .map(cat => `<tr><td style="padding:8px 12px;border-bottom:1px solid #e5e7eb">${cat.category}</td><td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;text-align:right">${fmt(cat.amount)}</td></tr>`)
     .join('')
 
   const budgetRows = budgetAlerts
     .map(b => {
       const pct = Math.round((b.spent / b.limit) * 100)
       const color = pct >= 100 ? '#EF4444' : pct >= 80 ? '#F59E0B' : '#22C55E'
-      return `<tr><td style="padding:8px 12px;border-bottom:1px solid #e5e7eb">${b.category}</td><td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;text-align:right">$${b.spent.toFixed(2)} / $${b.limit.toFixed(2)}</td><td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;text-align:right;color:${color}">${pct}%</td></tr>`
+      return `<tr><td style="padding:8px 12px;border-bottom:1px solid #e5e7eb">${b.category}</td><td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;text-align:right">${fmt(b.spent)} / ${fmt(b.limit)}</td><td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;text-align:right;color:${color}">${pct}%</td></tr>`
     })
     .join('')
 
@@ -49,15 +52,15 @@ export async function sendWeeklySummary(data: WeeklySummaryData) {
     <div style="display:flex;gap:16px;margin:24px 0">
       <div style="flex:1;background:#f1f5f9;border-radius:8px;padding:16px;text-align:center">
         <p style="margin:0;font-size:12px;color:#64748b;text-transform:uppercase">Spent</p>
-        <p style="margin:4px 0 0;font-size:20px;font-weight:bold;color:#EF4444">$${totalSpent.toFixed(2)}</p>
+        <p style="margin:4px 0 0;font-size:20px;font-weight:bold;color:#EF4444">${fmt(totalSpent)}</p>
       </div>
       <div style="flex:1;background:#f1f5f9;border-radius:8px;padding:16px;text-align:center">
         <p style="margin:0;font-size:12px;color:#64748b;text-transform:uppercase">Income</p>
-        <p style="margin:4px 0 0;font-size:20px;font-weight:bold;color:#22C55E">$${totalIncome.toFixed(2)}</p>
+        <p style="margin:4px 0 0;font-size:20px;font-weight:bold;color:#22C55E">${fmt(totalIncome)}</p>
       </div>
       <div style="flex:1;background:#f1f5f9;border-radius:8px;padding:16px;text-align:center">
         <p style="margin:0;font-size:12px;color:#64748b;text-transform:uppercase">Balance</p>
-        <p style="margin:4px 0 0;font-size:20px;font-weight:bold;color:${balanceColor}">$${balance.toFixed(2)}</p>
+        <p style="margin:4px 0 0;font-size:20px;font-weight:bold;color:${balanceColor}">${fmt(balance)}</p>
       </div>
     </div>
 

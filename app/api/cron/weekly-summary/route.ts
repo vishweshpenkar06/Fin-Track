@@ -90,6 +90,7 @@ export async function GET(request: NextRequest) {
           topCategories,
           budgetAlerts,
           period: `${prevWeekStart} to ${prevWeekEnd}`,
+          currency: u.currency ?? 'INR',
         })
 
         emailsSent++

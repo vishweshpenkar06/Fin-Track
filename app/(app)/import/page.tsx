@@ -1,5 +1,8 @@
 'use client'
 
+import { useCurrency } from '@/components/currency-provider'
+import { formatMoney } from '@/lib/format'
+
 import { useState } from 'react'
 import Link from 'next/link'
 import {
@@ -68,6 +71,8 @@ function base64File(file: File): Promise<string> {
 }
 
 export default function ImportPage() {
+  const currency = useCurrency()
+  const fmt = (v: number) => formatMoney(v, currency)
   const [source, setSource] = useState<Source | null>(null)
   const [fileName, setFileName] = useState('')
   const [password, setPassword] = useState('')
@@ -335,7 +340,7 @@ export default function ImportPage() {
             {preview.totals && (
               <p className="text-sm text-muted">
                 Parsed totals: {preview.totals.validRows} valid rows · {preview.totals.errorRows} with errors ·
-                debits ₹{preview.totals.debitTotal.toFixed(2)} · credits ₹{preview.totals.creditTotal.toFixed(2)}
+                debits {fmt(preview.totals.debitTotal)} · credits {fmt(preview.totals.creditTotal)}
               </p>
             )}
 

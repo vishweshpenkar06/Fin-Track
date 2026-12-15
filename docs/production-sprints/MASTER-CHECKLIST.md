@@ -49,14 +49,14 @@ Progress: update the count line after each sprint checkpoint.
 - [x] **Checkpoint: 05-billing-integrity** — Sprint 05
 
 ## 06-ux-completeness
-- [ ] Task 6.1 — One currency formatter everywhere (B18)
-- [ ] Task 6.2 — Onboarding reachable + honest (B19)
-- [ ] Task 6.3 — Household invite/switcher/month fixes (B20)
-- [ ] Task 6.4 — Recurring: cluster key + persistent dismiss (B21)
-- [ ] Task 6.5 — Service worker lifecycle (B22)
-- [ ] Task 6.6 — Reports race + forecast month-filling (B23)
-- [ ] Task 6.7 — Empty/error states sweep
-- [ ] **Checkpoint: 06-ux-completeness** — Sprint 06
+- [x] Task 6.1 — One currency formatter everywhere (B18)
+- [x] Task 6.2 — Onboarding reachable + honest (B19)
+- [x] Task 6.3 — Household invite/switcher/month fixes (B20)
+- [x] Task 6.4 — Recurring: cluster key + persistent dismiss (B21)
+- [x] Task 6.5 — Service worker lifecycle (B22)
+- [x] Task 6.6 — Reports race + forecast month-filling (B23)
+- [x] Task 6.7 — Empty/error states sweep
+- [x] **Checkpoint: 06-ux-completeness** — Sprint 06
 
 ## 07-tests-ci-hardening
 - [ ] Task 7.1 — Regression suite for every pre-plan + sprint fix

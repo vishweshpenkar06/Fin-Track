@@ -42,6 +42,7 @@ export default function SettingsPage() {
         setNotificationPrefs(userData.notificationPreferences as typeof notificationPrefs)
       }
     } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load settings.')
       console.error('Failed to load user:', err)
     } finally {
       setLoading(false)
