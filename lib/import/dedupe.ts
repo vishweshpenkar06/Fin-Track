@@ -53,3 +53,48 @@ export function partitionDuplicates(
 
   return { uniqueIndexes, skipped: hashes.length - uniqueIndexes.length }
 }
+
+/**
+ * Occurrence-suffixed hash for the n-th identical transaction (Sprint 03).
+ * Occurrence 1 keeps the legacy hash (backwards compatible with rows stored
+ * before this change); occurrence k>1 hashes `key|#k`. This lets genuinely
+ * repeated identical transactions (two Rs50 rides/day) all import, while a
+ * re-import of the same file maps deterministically onto the same hashes
+ * and inserts nothing. Ceiling: occurrence order is the only disambiguator —
+ * a *different* later file with fewer identical rows still looks like a
+ * re-import (same as the old set-based behavior, strictly no worse).
+ */
+export async function occurrenceHash(baseHash: string, occurrence: number): Promise<string> {
+  if (occurrence <= 1) return baseHash
+  const data = new TextEncoder().encode(`${baseHash}|#${occurrence}`)
+  const digest = await crypto.subtle.digest('SHA-256', data)
+  return Array.from(new Uint8Array(digest))
+    .map((byte) => byte.toString(16).padStart(2, '0'))
+    .join('')
+}
+
+/**
+ * Multiset partition: `existingCounts` maps base hash -> copies already in DB.
+ * The first `count` occurrences in the file are duplicates; later occurrences
+ * are unique and get occurrence-suffixed effective hashes (see above).
+ */
+export async function partitionDuplicatesMultiset(
+  hashes: string[],
+  existingCounts: Map<string, number>
+): Promise<{ uniqueIndexes: number[]; skipped: number; effectiveHashes: string[] }> {
+  const seen = new Map<string, number>()
+  const uniqueIndexes: number[] = []
+  const effectiveHashes: string[] = new Array(hashes.length).fill('')
+  for (let index = 0; index < hashes.length; index++) {
+    const hash = hashes[index]
+    const occurrence = (seen.get(hash) ?? 0) + 1
+    seen.set(hash, occurrence)
+    if (occurrence <= (existingCounts.get(hash) ?? 0)) {
+      effectiveHashes[index] = hash
+      continue
+    }
+    uniqueIndexes.push(index)
+    effectiveHashes[index] = await occurrenceHash(hash, occurrence)
+  }
+  return { uniqueIndexes, skipped: hashes.length - uniqueIndexes.length, effectiveHashes }
+}

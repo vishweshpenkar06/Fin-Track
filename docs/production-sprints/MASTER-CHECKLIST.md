@@ -25,12 +25,12 @@ Progress: update the count line after each sprint checkpoint.
 - [x] **Checkpoint: 02-auth-security** — Sprint 02
 
 ## 03-import-correctness
-- [ ] Task 3.1 — Real PDF line parser (B6)
-- [ ] Task 3.2 — Dedupe that keeps legitimate repeats (B7)
-- [ ] Task 3.3 — Date-order handling (B8)
-- [ ] Task 3.4 — Decimal-comma amounts (B9)
-- [ ] Task 3.5 — Import preview integrity (totals cross-check)
-- [ ] **Checkpoint: 03-import-correctness** — Sprint 03
+- [x] Task 3.1 — Real PDF line parser (B6)
+- [x] Task 3.2 — Dedupe that keeps legitimate repeats (B7)
+- [x] Task 3.3 — Date-order handling (B8)
+- [x] Task 3.4 — Decimal-comma amounts (B9)
+- [x] Task 3.5 — Import preview integrity (totals cross-check)
+- [x] **Checkpoint: 03-import-correctness** — Sprint 03
 
 ## 04-sync-backup-correctness
 - [ ] Task 4.1 — Tombstone enforcement in local-sync (B10)

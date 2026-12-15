@@ -183,3 +183,94 @@ describe('Deduplication', () => {
     expect(key).toBe('u1|2026-04-01|450.00|expense|swiggy order')
   })
 })
+
+describe('Sprint 03: PDF text parser', () => {
+  it('parses amount+balance lines with Indian grouping intact', async () => {
+    const { parseStatementText } = await import('@/lib/import/pdf')
+    const text = [
+      'HDFC Bank Statement',
+      '01/04/2026 UPI/SWIGGY 450.00 50,000.00',
+      '02/04/2026 SALARY ACME PVT 75,000.00 1,25,000.00',
+      '03/04/2026 NETFLIX 649.00 1,24,351.00',
+    ].join('\n')
+    const table = parseStatementText(text)
+    expect(table.headers).toEqual(['Date', 'Description', 'Amount', 'Balance'])
+    expect(table.rows).toHaveLength(3)
+    expect(table.rows[0]).toEqual(['01/04/2026', 'UPI/SWIGGY', '450.00', '50,000.00'])
+    expect(table.rows[1][2]).toBe('75,000.00')
+  })
+
+  it('parses debit/credit/balance lines and month-name dates', async () => {
+    const { parseStatementText } = await import('@/lib/import/pdf')
+    const text = [
+      '01 Apr 2026 RENT PAYMENT 15000.00 0.00 85,000.00',
+      '02 Apr 2026 INTEREST 0.00 250.00 85,250.00',
+    ].join('\n')
+    const table = parseStatementText(text)
+    expect(table.headers).toEqual(['Date', 'Description', 'Debit', 'Credit', 'Balance'])
+    expect(table.rows[0][0]).toBe('01 Apr 2026')
+    expect(table.rows[1][3]).toBe('250.00')
+  })
+
+  it('returns empty (no structure) for prose-only input', async () => {
+    const { parseStatementText } = await import('@/lib/import/pdf')
+    const table = parseStatementText('Dear customer, thank you for banking with us.\nTerms apply.')
+    expect(table.headers).toEqual([])
+    expect(table.rows).toEqual([])
+  })
+})
+
+describe('Sprint 03: multiset dedupe', () => {
+  it('imports both identical same-day transactions when DB is empty', async () => {
+    const { partitionDuplicatesMultiset } = await import('@/lib/import/dedupe')
+    const hashes = ['h1', 'h1']
+    const { uniqueIndexes, effectiveHashes } = await partitionDuplicatesMultiset(hashes, new Map())
+    expect(uniqueIndexes).toEqual([0, 1])
+    expect(effectiveHashes[0]).toBe('h1')
+    expect(effectiveHashes[1]).not.toBe('h1')
+  })
+
+  it('skips exactly the copies already in DB (3 in file, 1 in DB -> 2 import)', async () => {
+    const { partitionDuplicatesMultiset } = await import('@/lib/import/dedupe')
+    const { uniqueIndexes, skipped } = await partitionDuplicatesMultiset(
+      ['h1', 'h1', 'h1'],
+      new Map([['h1', 1]])
+    )
+    expect(uniqueIndexes).toEqual([1, 2])
+    expect(skipped).toBe(1)
+  })
+
+  it('re-import is idempotent: all skipped when DB holds base + suffixed copies', async () => {
+    const { partitionDuplicatesMultiset, occurrenceHash } = await import('@/lib/import/dedupe')
+    const second = await occurrenceHash('h1', 2)
+    const { uniqueIndexes } = await partitionDuplicatesMultiset(
+      ['h1', 'h1'],
+      new Map([['h1', 2]])
+    )
+    expect(uniqueIndexes).toEqual([])
+    expect(second).not.toBe('h1')
+  })
+})
+
+describe('Sprint 03: date order + decimal comma', () => {
+  it('parses MDY numeric dates only when asked', () => {
+    expect(parseDate('04/05/2026', 'MDY')).toBe('2026-04-05')
+    expect(parseDate('04/05/2026', 'DMY')).toBe('2026-05-04')
+    expect(parseDate('12/31/2026', 'MDY')).toBe('2026-12-31')
+    expect(parseDate('12/31/2026', 'DMY')).toBeNull()
+  })
+
+  it('suggests order from unambiguous samples', async () => {
+    const { suggestDateOrder } = await import('@/lib/import/normalize')
+    expect(suggestDateOrder(['13/04/2026', '02/04/2026'])).toBe('DMY')
+    expect(suggestDateOrder(['04/13/2026'])).toBe('MDY')
+    expect(suggestDateOrder(['04/05/2026'])).toBeNull()
+  })
+
+  it('treats lone decimal comma as decimal, Indian grouping as thousands', () => {
+    expect(parseAmount('123,45')?.amount).toBe(123.45)
+    expect(parseAmount('1,00,000')?.amount).toBe(100000)
+    expect(parseAmount('50,000.00')?.amount).toBe(50000)
+    expect(parseAmount('1,234.56')?.amount).toBe(1234.56)
+  })
+})

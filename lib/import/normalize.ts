@@ -19,7 +19,27 @@ function toIso(year: number, month: number, day: number): string | null {
   return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
 }
 
-export function parseDate(input: string): string | null {
+export type DateOrder = 'DMY' | 'MDY'
+
+/**
+ * Infer (but never auto-apply) a date order from sample values: a component
+ * > 12 reveals its position. Returns null when ambiguous.
+ */
+export function suggestDateOrder(samples: string[]): DateOrder | null {
+  let dmyEvidence = false
+  let mdyEvidence = false
+  for (const raw of samples) {
+    const m = raw.trim().match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})/)
+    if (!m) continue
+    if (Number(m[1]) > 12) dmyEvidence = true
+    if (Number(m[2]) > 12) mdyEvidence = true
+  }
+  if (dmyEvidence && !mdyEvidence) return 'DMY'
+  if (mdyEvidence && !dmyEvidence) return 'MDY'
+  return null
+}
+
+export function parseDate(input: string, dateOrder: DateOrder = 'DMY'): string | null {
   const value = input.trim()
   if (!value) return null
 
@@ -29,7 +49,10 @@ export function parseDate(input: string): string | null {
   const numeric = value.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})/)
   if (numeric) {
     const year = numeric[3].length === 2 ? 2000 + Number(numeric[3]) : Number(numeric[3])
-    return toIso(year, Number(numeric[2]), Number(numeric[1]))
+    // DMY (default, Indian banks): day first. MDY: month first.
+    return dateOrder === 'MDY'
+      ? toIso(year, Number(numeric[1]), Number(numeric[2]))
+      : toIso(year, Number(numeric[2]), Number(numeric[1]))
   }
 
   const dayFirstMonthName = value.match(/^(\d{1,2})[-/\s]([A-Za-z]{3,9})[-/\s](\d{2,4})/)
@@ -77,7 +100,13 @@ export function parseAmount(input: string): { amount: number; direction?: 'debit
     value = value.slice(1, -1)
   }
 
-  value = value.replace(/[₹$€£,\s]/g, '').replace(/^(-?)rs\.?/i, '$1')
+  value = value.replace(/^(-?)rs\.?/i, '$1')
+  // Decimal comma (European "123,45") vs thousands separators ("1,00,000",
+  // "50,000.00"): a lone comma with 1-2 trailing digits and no dot is decimal.
+  const cleaned = value.replace(/[₹$€£\s]/g, '')
+  value = !cleaned.includes('.') && /^-?\d+,\d{1,2}$/.test(cleaned)
+    ? cleaned.replace(',', '.')
+    : cleaned.replace(/,/g, '')
   if (value.startsWith('-')) {
     negative = true
     value = value.slice(1)
@@ -108,7 +137,7 @@ export function normalizeRow(
   rowNumber: number
 ): { transaction?: NormalizedTransaction; error?: ImportError } {
   const rawDate = row[mapping.date] ?? ''
-  const date = parseDate(rawDate)
+  const date = parseDate(rawDate, mapping.dateOrder ?? 'DMY')
   if (!date) {
     return { error: { row: rowNumber, message: `Unrecognized date "${rawDate}"` } }
   }

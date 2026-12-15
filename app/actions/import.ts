@@ -8,9 +8,9 @@ import { expense, income } from '@/lib/db/schema'
 import { getUserId } from '@/lib/auth-utils'
 import { parseStatementCsv, rowsToRecords } from '@/lib/import/csv'
 import { detectBankTemplate, detectGenericMapping } from '@/lib/import/banks'
-import { normalizeRow } from '@/lib/import/normalize'
-import { hashTransactions, partitionDuplicates } from '@/lib/import/dedupe'
-import { extractPdfText, pdfFallbackMessage } from '@/lib/import/pdf'
+import { normalizeRow, suggestDateOrder } from '@/lib/import/normalize'
+import { hashTransactions, partitionDuplicatesMultiset } from '@/lib/import/dedupe'
+import { extractPdfText, parseStatementText, pdfFallbackMessage } from '@/lib/import/pdf'
 import type {
   ColumnMapping,
   ImportError,
@@ -39,6 +39,7 @@ const sourceSchema = z.union([
 ])
 
 const mappingSchema = z.object({
+  dateOrder: z.enum(['DMY', 'MDY']).optional(),
   date: z.string().min(1),
   description: z.string().min(1),
   debit: z.string().optional(),
@@ -78,8 +79,13 @@ async function readSourceText(source: StatementSource): Promise<{ text: string; 
   }
 }
 
-function buildPreview(text: string): PreviewResult {
-  const table = parseStatementCsv(text)
+function buildTable(text: string, kind: StatementSource['kind']) {
+  // Sprint 03: PDFs go through the line parser, never the CSV parser.
+  return kind === 'pdf' ? parseStatementText(text) : parseStatementCsv(text)
+}
+
+function buildPreview(text: string, kind: StatementSource['kind']): PreviewResult {
+  const table = buildTable(text, kind)
   if (table.headers.length === 0 || table.rows.length === 0) {
     return {
       headers: [],
@@ -104,6 +110,33 @@ function buildPreview(text: string): PreviewResult {
     })
   }
 
+  // Sprint 03 Task 3.5: totals over ALL rows, so the preview proves its math.
+  let totals: PreviewResult['totals']
+  let suggestedDateOrder: PreviewResult['suggestedDateOrder'] = null
+  if (mapping) {
+    let validRows = 0
+    let errorRows = 0
+    let debitTotal = 0
+    let creditTotal = 0
+    records.forEach((record, index) => {
+      const result = normalizeRow(record, mapping, index + 2)
+      if (result.transaction) {
+        validRows++
+        if (result.transaction.type === 'expense') debitTotal += result.transaction.amount
+        else creditTotal += result.transaction.amount
+      } else {
+        errorRows++
+      }
+    })
+    totals = {
+      validRows,
+      errorRows,
+      debitTotal: Math.round(debitTotal * 100) / 100,
+      creditTotal: Math.round(creditTotal * 100) / 100,
+    }
+    suggestedDateOrder = suggestDateOrder(records.slice(0, 50).map((r) => r[mapping.date] ?? ''))
+  }
+
   return {
     headers: table.headers,
     rows: records.slice(0, PREVIEW_ROWS),
@@ -112,6 +145,8 @@ function buildPreview(text: string): PreviewResult {
     templateId: detected?.template.id ?? null,
     templateName: detected?.template.name ?? null,
     errors,
+    totals,
+    suggestedDateOrder,
   }
 }
 
@@ -121,7 +156,7 @@ export async function previewStatement(rawSource: StatementSource): Promise<Prev
   if (!parsed.success) throw new Error('Invalid import file')
 
   const { text } = await readSourceText(parsed.data)
-  return buildPreview(text)
+  return buildPreview(text, parsed.data.kind)
 }
 
 function validateMapping(mapping: ColumnMapping, headers: string[]): void {
@@ -134,8 +169,11 @@ function validateMapping(mapping: ColumnMapping, headers: string[]): void {
   }
 }
 
-async function existingHashes(userId: string, hashes: string[]): Promise<Set<string>> {
-  const found = new Set<string>()
+async function existingHashCounts(
+  userId: string,
+  hashes: string[]
+): Promise<Map<string, number>> {
+  const found = new Map<string, number>()
 
   for (let index = 0; index < hashes.length; index += CHUNK_SIZE) {
     const chunk = hashes.slice(index, index + CHUNK_SIZE)
@@ -153,7 +191,7 @@ async function existingHashes(userId: string, hashes: string[]): Promise<Set<str
     ])
 
     for (const row of [...expenseRows, ...incomeRows]) {
-      if (row.importHash) found.add(row.importHash)
+      if (row.importHash) found.set(row.importHash, (found.get(row.importHash) ?? 0) + 1)
     }
   }
 
@@ -176,7 +214,7 @@ export async function importStatement(input: {
   if (!parsedMapping.success) throw new Error('Select the date, description, and amount columns.')
 
   const { text } = await readSourceText(parsedSource.data)
-  const table = parseStatementCsv(text)
+  const table = buildTable(text, parsedSource.data.kind)
   if (table.rows.length > MAX_ROWS) {
     throw new Error(`Too many rows. Split the file into chunks of ${MAX_ROWS} rows or fewer.`)
   }
@@ -212,8 +250,11 @@ export async function importStatement(input: {
     }))
   )
 
-  const existing = await existingHashes(userId, hashes)
-  const { uniqueIndexes, skipped } = partitionDuplicates(hashes, existing)
+  const existingCounts = await existingHashCounts(userId, [...new Set(hashes)])
+  const { uniqueIndexes, skipped, effectiveHashes } = await partitionDuplicatesMultiset(
+    hashes,
+    existingCounts
+  )
   const rules = await getUserCategoryRules(userId)
   const now = new Date()
   const paymentMethod = input.paymentMethod?.trim() || 'Imported'
@@ -225,7 +266,7 @@ export async function importStatement(input: {
 
   for (const index of uniqueIndexes) {
     const transaction = transactions[index]
-    const hash = hashes[index]
+    const hash = effectiveHashes[index]
 
     if (transaction.type === 'income') {
       const id = crypto.randomUUID()
@@ -285,6 +326,13 @@ export async function importStatement(input: {
   revalidatePath('/import')
   revalidatePath('/recurring')
 
+  const round2 = (n: number) => Math.round(n * 100) / 100
+  const totals = {
+    expenseTotal: round2(newExpenses.reduce((sum, e) => sum + parseFloat(e.amount as string), 0)),
+    incomeTotal: round2(newIncome.reduce((sum, i) => sum + parseFloat(i.amount as string), 0)),
+    importedExpenses: newExpenses.length,
+    importedIncomes: newIncome.length,
+  }
   return {
     imported: newExpenses.length + newIncome.length,
     skipped,
@@ -292,5 +340,7 @@ export async function importStatement(input: {
     errors,
     expenseIds,
     incomeIds,
+    totals,
+    reconciled: newExpenses.length + newIncome.length === uniqueIndexes.length,
   }
 }

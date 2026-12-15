@@ -311,6 +311,34 @@ export default function ImportPage() {
               </div>
             )}
 
+            <div className="flex flex-wrap items-center gap-4">
+              <label className="text-sm font-medium" htmlFor="date-order">
+                Date order
+              </label>
+              <select
+                id="date-order"
+                aria-label="Date order"
+                value={mapping?.dateOrder ?? 'DMY'}
+                onChange={(event) => updateMapping('dateOrder', event.target.value)}
+                className="px-3 py-2 bg-input border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"
+              >
+                <option value="DMY">Day / Month / Year</option>
+                <option value="MDY">Month / Day / Year</option>
+              </select>
+              {preview.suggestedDateOrder && preview.suggestedDateOrder !== (mapping?.dateOrder ?? 'DMY') && (
+                <span className="text-xs text-muted">
+                  Sample dates suggest {preview.suggestedDateOrder === 'DMY' ? 'Day/Month' : 'Month/Day'} — not auto-applied.
+                </span>
+              )}
+            </div>
+
+            {preview.totals && (
+              <p className="text-sm text-muted">
+                Parsed totals: {preview.totals.validRows} valid rows · {preview.totals.errorRows} with errors ·
+                debits ₹{preview.totals.debitTotal.toFixed(2)} · credits ₹{preview.totals.creditTotal.toFixed(2)}
+              </p>
+            )}
+
             <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
               <p className="text-xs text-muted">
                 Duplicates are skipped automatically using a date + amount + description hash.
