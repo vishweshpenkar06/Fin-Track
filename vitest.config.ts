@@ -10,6 +10,17 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       reporter: ['text', 'json', 'html'],
+      // Sprint 07 ratchet: just below the Dec 2026 baseline (lines 40.1%).
+      // Raise whenever coverage improves; never lower to make CI pass.
+      thresholds: {
+        lines: 38,
+        statements: 38,
+        branches: 35,
+        functions: 43,
+        'lib/ai/**': { lines: 75 },
+        'lib/import/**': { lines: 85 },
+        'lib/household/**': { lines: 90 },
+      },
       include: ['app/actions/**/*.ts', 'lib/**/*.ts'],
       exclude: ['node_modules/**', '.next/**', 'e2e/**', '.mimocode/**'],
     },

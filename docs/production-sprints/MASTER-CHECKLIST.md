@@ -59,13 +59,13 @@ Progress: update the count line after each sprint checkpoint.
 - [x] **Checkpoint: 06-ux-completeness** — Sprint 06
 
 ## 07-tests-ci-hardening
-- [ ] Task 7.1 — Regression suite for every pre-plan + sprint fix
-- [ ] Task 7.2 — Coverage gate
-- [ ] Task 7.3 — E2E critical paths
-- [ ] Task 7.4 — CI gates & dependabot
-- [ ] Task 7.5 — Performance & bundle budgets
-- [ ] Task 7.6 — Deterministic seeds & test data hygiene
-- [ ] **Checkpoint: 07-tests-ci-hardening** — Sprint 07
+- [x] Task 7.1 — Regression suite for every pre-plan + sprint fix
+- [x] Task 7.2 — Coverage gate
+- [x] Task 7.3 — E2E critical paths
+- [x] Task 7.4 — CI gates & dependabot
+- [x] Task 7.5 — Performance & bundle budgets
+- [x] Task 7.6 — Deterministic seeds & test data hygiene
+- [x] **Checkpoint: 07-tests-ci-hardening** — Sprint 07
 
 ## 08-zero-bills-deploy
 - [ ] Task 8.1 — Re-verify free-tier terms (dated evidence)

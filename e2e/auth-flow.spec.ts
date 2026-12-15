@@ -1,104 +1,66 @@
 import { test, expect } from '@playwright/test'
 
-// This E2E test verifies the core user journey: sign up → login → add expense → view on dashboard → logout
-// Requirements: Real DATABASE_URL and BETTER_AUTH_SECRET set in .env
-// Can be run locally with: pnpm test:e2e
+// Core journey against the REAL UI (Sprint 07 rewrite — selectors match
+// app/signup, app/onboarding, app/(app)/expenses, app/(app)/settings).
+// Requires DATABASE_URL + BETTER_AUTH_SECRET in env (see playwright.config).
 
-const BASE_URL = process.env.BASE_URL || 'http://localhost:3000'
+const BASE_URL = process.env.BASE_URL || `http://localhost:${process.env.E2E_PORT || '3100'}`
 
 test.describe('FinTrack Authentication & Core Flow', () => {
-  test('should complete sign up, login, add expense, and logout flow', async ({ page }) => {
-    // Generate a unique email for this test run
+  test('sign up → onboarding → dashboard (INR) → add expense → logout @critical', async ({ page }) => {
     const testEmail = `test-${Date.now()}@example.com`
     const testPassword = 'TestPassword123!'
 
-    // STEP 1: Navigate to signup and create account
+    // STEP 1: sign up
     await page.goto(`${BASE_URL}/signup`)
-    await expect(page).toHaveTitle(/Create Account/i)
-
-    // Fill signup form
-    await page.fill('input[type="text"]', 'Test User')
-    await page.fill('input[type="email"]', testEmail)
+    await expect(page.locator('h1')).toHaveText('Create Account')
+    await page.fill('input[placeholder="John Doe"]', 'Test User')
+    await page.fill('input[placeholder="you@example.com"]', testEmail)
     await page.fill('input[type="password"]', testPassword)
-
-    // Submit and wait for redirect
     await page.click('button:has-text("Create Account")')
-    await page.waitForURL(`${BASE_URL}/onboarding`, { timeout: 10000 })
 
-    // STEP 2: Complete onboarding (skip Plaid, add initial budget)
-    await page.click('button:has-text("Skip")')
+    // Fresh accounts land on onboarding (Sprint 06 dashboard redirect)
+    await page.waitForURL('**/onboarding', { timeout: 15000 })
+    await expect(page.locator('text=Set Your Currency')).toBeVisible()
+
+    // STEP 2: onboarding — INR default, create a Dining budget
+    await page.getByRole('button', { name: 'INR' }).click()
+    await page.click('button:has-text("Next")')
     await expect(page.locator('text=Create Your First Budget')).toBeVisible()
+    await page.getByLabel('Category').selectOption('Dining')
+    await page.fill('input[placeholder="500.00"]', '300')
+    await page.click('button:has-text("Get Started")')
+    await page.waitForURL('**/dashboard', { timeout: 15000 })
 
-    // Add first budget in onboarding
-    await page.click('input[placeholder*="Category"]')
-    await page.fill('input[placeholder*="Category"]', 'Dining')
-    await page.fill('input[placeholder*="Budget Limit"]', '300')
-    await page.click('button:has-text("Create Budget")')
+    // Dashboard renders money in ₹ (user currency)
+    await expect(page.locator('text=₹').first()).toBeVisible()
 
-    // Should redirect to dashboard
-    await page.waitForURL(`${BASE_URL}/dashboard`, { timeout: 10000 })
-
-    // STEP 3: Add an expense from dashboard
+    // STEP 3: add an expense
+    await page.goto(`${BASE_URL}/expenses`)
     await page.click('button:has-text("Add Expense")')
-    await expect(page.locator('text=Add New Expense')).toBeVisible()
+    await expect(page.locator('h2:has-text("Add Expense")')).toBeVisible()
+    await page.fill('input[placeholder="e.g., Coffee at Starbucks"]', 'Critical path coffee')
+    await page.fill('input[placeholder="0.00"]', '25.50')
+    await page.locator('[role="dialog"] button:has-text("Add Expense")').click()
 
-    await page.fill('input[placeholder*="Amount"]', '25.50')
-    await page.click('select, input[placeholder*="Category"]')
-    await page.click('text=Dining', { strict: false })
-    await page.fill('input[placeholder*="Description"]', 'Test expense')
+    await expect(page.locator('text=Critical path coffee')).toBeVisible({ timeout: 10000 })
 
-    await page.click('button:has-text("Add Expense")')
-    await page.waitForTimeout(1000) // Wait for modal to close
+    // STEP 4: logout via settings
+    await page.goto(`${BASE_URL}/settings`)
+    await page.click('button:has-text("Log Out")')
+    await page.waitForURL('**/login', { timeout: 10000 })
 
-    // STEP 4: Verify expense appears on dashboard
-    const expenseVisible = await page.locator('text=25.50').isVisible()
-    expect(expenseVisible).toBe(true)
-
-    // Verify dashboard shows updated balance
-    const balanceCard = page.locator('[class*="card"]').filter({ hasText: /Total Balance|Total Spent/ })
-    await expect(balanceCard).toBeVisible()
-
-    // STEP 5: Navigate to Expenses page and verify it appears there
-    await page.click('a:has-text("Expenses")')
-    await page.waitForURL(`${BASE_URL}/expenses`, { timeout: 5000 })
-
-    const expenseInList = page.locator('[class*="transaction"]').filter({ hasText: 'Test expense' })
-    await expect(expenseInList).toBeVisible()
-
-    // STEP 6: Logout
-    await page.click('button, a:has-text("Settings")')
-    await page.waitForURL(`${BASE_URL}/settings`, { timeout: 5000 })
-
-    await page.click('button:has-text("Logout")')
-    await page.waitForURL(`${BASE_URL}/login`, { timeout: 5000 })
-
-    // STEP 7: Verify we're back at login page
-    await expect(page).toHaveTitle(/Welcome back/i)
-
-    // Try to access dashboard - should redirect to login
+    // STEP 5: protected route bounces to login
     await page.goto(`${BASE_URL}/dashboard`)
-    await page.waitForURL(`${BASE_URL}/login`, { timeout: 5000 })
+    await page.waitForURL('**/login', { timeout: 10000 })
   })
 
-  test('should not allow unauthenticated access to dashboard', async ({ page }) => {
-    await page.goto(`${BASE_URL}/dashboard`)
-    // Should redirect to login
-    await page.waitForURL(`${BASE_URL}/login`, { timeout: 5000 })
-  })
-
-  test('should prevent login with wrong password', async ({ page }) => {
+  test('wrong password stays on login with an error @critical', async ({ page }) => {
     await page.goto(`${BASE_URL}/login`)
-
-    await page.fill('input[type="email"]', 'nonexistent@example.com')
+    await page.fill('input[placeholder="you@example.com"]', 'nonexistent@example.com')
     await page.fill('input[type="password"]', 'WrongPassword123!')
-
     await page.click('button:has-text("Sign In")')
-    await page.waitForTimeout(1000)
-
-    // Should show error or remain on login page
-    const errorVisible = await page.locator('[class*="error"], [class*="alert"]').isVisible().catch(() => false)
-    const stillOnLogin = page.url().includes('/login')
-
-    expect(errorVisible || stillOnLogin).toBe(true)
+    await expect(page.locator('text=Welcome Back')).toBeVisible()
+    await expect(page.locator('.text-destructive').first()).toBeVisible({ timeout: 10000 })
   })
 })

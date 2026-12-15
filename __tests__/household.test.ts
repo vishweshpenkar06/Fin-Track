@@ -72,3 +72,23 @@ describe('Household settlement', () => {
     expect(computeSettlement([], [])).toEqual({ total: 0, balances: [], transfers: [] })
   })
 })
+
+describe('Settlement cent allocation (Sprint 06 regression)', () => {
+  it('shares sum exactly to the total (100 split 3 ways)', async () => {
+    const { computeSettlement } = await import('@/lib/household/settle')
+    const summary = computeSettlement(
+      [
+        { userId: 'a', name: 'A' },
+        { userId: 'b', name: 'B' },
+        { userId: 'c', name: 'C' },
+      ],
+      [{ userId: 'a', amount: 100 }]
+    )
+    const shareSum = summary.balances.reduce((s, b) => s + b.share, 0)
+    expect(Math.round(shareSum * 100) / 100).toBe(100)
+    const balanceSum = summary.balances.reduce((s, b) => s + b.balance, 0)
+    expect(Math.round(balanceSum * 100) / 100).toBe(0)
+    const transferSum = summary.transfers.reduce((s, t) => s + t.amount, 0)
+    expect(Math.round(transferSum * 100) / 100).toBe(66.66) // A absorbs the extra cent of share
+  })
+})

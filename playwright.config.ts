@@ -10,7 +10,7 @@ export default defineConfig({
   reporter: 'html',
 
   use: {
-    baseURL: process.env.BASE_URL || 'http://localhost:3000',
+    baseURL: process.env.BASE_URL || `http://localhost:${process.env.E2E_PORT || '3100'}`,
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
   },
@@ -25,8 +25,8 @@ export default defineConfig({
   webServer: process.env.CI
     ? undefined
     : {
-        command: 'pnpm dev',
-        url: 'http://localhost:3000',
+        command: `pnpm exec next dev -p ${process.env.E2E_PORT || '3100'}`,
+        url: `http://localhost:${process.env.E2E_PORT || '3100'}`,
         reuseExistingServer: !process.env.CI,
         timeout: 120 * 1000,
       },
