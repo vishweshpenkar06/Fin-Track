@@ -1,7 +1,9 @@
 import { z } from 'zod'
 import { backupDataSchema, type BackupData } from '@/lib/backup/schema'
 
-const ITERATIONS = 210_000
+// OWASP recommends 600k for PBKDF2-HMAC-SHA256. New backups use this;
+// decrypt reads the stored count, so older (210k) backups still open.
+const ITERATIONS = 600_000
 const SALT_BYTES = 16
 const IV_BYTES = 12
 
@@ -84,6 +86,9 @@ export async function decryptBackup(
   const parsed = envelopeSchema.parse(envelope)
   const salt = fromBase64(parsed.salt)
   const iv = fromBase64(parsed.iv)
+  if (salt.length !== SALT_BYTES || iv.length !== IV_BYTES) {
+    throw new Error('Backup envelope is corrupted (invalid salt or IV length).')
+  }
   const key = await deriveKey(passphrase, salt, parsed.iterations)
 
   let plaintext: ArrayBuffer

@@ -9,7 +9,7 @@ import { CATEGORIES } from '@/lib/categories'
 import { getUserId } from '@/lib/auth-utils'
 import { formatLocalDate, getCurrentMonth } from '@/lib/date-utils'
 import { endOfMonth, parseISO } from 'date-fns'
-import { assertNewAccountAllowed, assertTransactionLimit } from '@/lib/billing/usage'
+import { assertNewAccountAllowed, assertTransactionLimit, lockUserRow } from '@/lib/billing/usage'
 import { upsertCategoryRule } from '@/lib/ai/user-rules'
 import { isoDate } from '@/lib/validation'
 
@@ -73,21 +73,26 @@ export async function addExpense(data: {
   }
 
   const userId = await getUserId()
-  await assertTransactionLimit(userId, 1)
-  await assertNewAccountAllowed(userId, parsed.data.paymentMethod)
 
   const id = crypto.randomUUID()
-  await db.insert(expense).values({
-    id,
-    userId,
-    amount: parsed.data.amount.toString(),
-    category: parsed.data.category,
-    description: parsed.data.description,
-    date: parsed.data.date,
-    paymentMethod: parsed.data.paymentMethod || 'cash',
-    receipt: parsed.data.receipt,
-    createdAt: new Date(),
-    updatedAt: new Date(),
+  // Sprint 05: limit asserts + insert in one transaction serialized by a
+  // user-row lock — parallel calls can no longer both pass the limit check.
+  await db.transaction(async (tx) => {
+    await lockUserRow(tx, userId)
+    await assertTransactionLimit(userId, 1, tx)
+    await assertNewAccountAllowed(userId, parsed.data.paymentMethod, tx)
+    await tx.insert(expense).values({
+      id,
+      userId,
+      amount: parsed.data.amount.toString(),
+      category: parsed.data.category,
+      description: parsed.data.description,
+      date: parsed.data.date,
+      paymentMethod: parsed.data.paymentMethod || 'cash',
+      receipt: parsed.data.receipt,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    })
   })
 
   revalidatePath('/expenses')
@@ -114,25 +119,29 @@ export async function updateExpense(
   }
 
   const userId = await getUserId()
-  // Changing paymentMethod to a new account must respect the same limit as
-  // addExpense, or the account cap is bypassable via edits.
-  if (parsed.data.paymentMethod) {
-    await assertNewAccountAllowed(userId, parsed.data.paymentMethod)
-  }
 
   const [existing] = await db
     .select({ description: expense.description, category: expense.category })
     .from(expense)
     .where(and(eq(expense.id, id), eq(expense.userId, userId)))
 
-  await db
-    .update(expense)
-    .set({
-      ...parsed.data,
-      amount: parsed.data.amount?.toString(),
-      updatedAt: new Date(),
-    })
-    .where(and(eq(expense.id, id), eq(expense.userId, userId)))
+  // Changing paymentMethod to a new account must respect the same limit as
+  // addExpense, or the account cap is bypassable via edits. Assert + update
+  // serialized in one transaction (Sprint 05).
+  await db.transaction(async (tx) => {
+    if (parsed.data.paymentMethod) {
+      await lockUserRow(tx, userId)
+      await assertNewAccountAllowed(userId, parsed.data.paymentMethod, tx)
+    }
+    await tx
+      .update(expense)
+      .set({
+        ...parsed.data,
+        amount: parsed.data.amount?.toString(),
+        updatedAt: new Date(),
+      })
+      .where(and(eq(expense.id, id), eq(expense.userId, userId)))
+  })
 
   const nextCategory = parsed.data.category
   const description = parsed.data.description ?? existing?.description

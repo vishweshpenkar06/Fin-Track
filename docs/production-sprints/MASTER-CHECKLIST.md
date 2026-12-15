@@ -42,11 +42,11 @@ Progress: update the count line after each sprint checkpoint.
 - [x] **Checkpoint: 04-sync-backup-correctness** — Sprint 04
 
 ## 05-billing-integrity
-- [ ] Task 5.1 — Race-proof transaction/account limits (B15)
-- [ ] Task 5.2 — Pro upgrade code hardening (B16)
-- [ ] Task 5.3 — Backup KDF upgrade + envelope validation (B17)
-- [ ] Task 5.4 — Usage counters integrity (display = enforcement)
-- [ ] **Checkpoint: 05-billing-integrity** — Sprint 05
+- [x] Task 5.1 — Race-proof transaction/account limits (B15)
+- [x] Task 5.2 — Pro upgrade code hardening (B16)
+- [x] Task 5.3 — Backup KDF upgrade + envelope validation (B17)
+- [x] Task 5.4 — Usage counters integrity (display = enforcement)
+- [x] **Checkpoint: 05-billing-integrity** — Sprint 05
 
 ## 06-ux-completeness
 - [ ] Task 6.1 — One currency formatter everywhere (B18)

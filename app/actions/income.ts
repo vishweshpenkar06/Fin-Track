@@ -6,7 +6,7 @@ import { income } from '@/lib/db/schema'
 import { and, eq, desc, gte, lte } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
 import { getUserId } from '@/lib/auth-utils'
-import { assertTransactionLimit } from '@/lib/billing/usage'
+import { assertTransactionLimit, lockUserRow } from '@/lib/billing/usage'
 import { formatLocalDate, getCurrentMonth } from '@/lib/date-utils'
 import { endOfMonth, parseISO } from 'date-fns'
 import { isoDate } from '@/lib/validation'
@@ -59,18 +59,21 @@ export async function addIncome(data: {
   }
 
   const userId = await getUserId()
-  await assertTransactionLimit(userId, 1)
 
   const id = crypto.randomUUID()
-  await db.insert(income).values({
-    id,
-    userId,
-    amount: parsed.data.amount.toString(),
-    source: parsed.data.source,
-    date: parsed.data.date,
-    description: parsed.data.description,
-    createdAt: new Date(),
-    updatedAt: new Date(),
+  await db.transaction(async (tx) => {
+    await lockUserRow(tx, userId)
+    await assertTransactionLimit(userId, 1, tx)
+    await tx.insert(income).values({
+      id,
+      userId,
+      amount: parsed.data.amount.toString(),
+      source: parsed.data.source,
+      date: parsed.data.date,
+      description: parsed.data.description,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    })
   })
 
   revalidatePath('/dashboard')

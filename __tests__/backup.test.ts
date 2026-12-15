@@ -107,3 +107,42 @@ describe('Tombstone rule (Sprint 04)', () => {
     expect(isBlockedByTombstone(1, undefined)).toBe(false)
   })
 })
+
+describe('Backup KDF upgrade (Sprint 05)', () => {
+  it('new backups use 600k iterations', async () => {
+    const envelope = await encryptBackup(DATA, 'correct horse battery')
+    expect(envelope.iterations).toBe(600_000)
+  })
+
+  it('still decrypts legacy 210k envelopes', async () => {
+    const enc = new TextEncoder()
+    const salt = crypto.getRandomValues(new Uint8Array(16))
+    const iv = crypto.getRandomValues(new Uint8Array(12))
+    const material = await crypto.subtle.importKey('raw', enc.encode('correct horse battery'), 'PBKDF2', false, ['deriveKey'])
+    const key = await crypto.subtle.deriveKey(
+      { name: 'PBKDF2', salt: salt as BufferSource, iterations: 210_000, hash: 'SHA-256' },
+      material,
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['encrypt', 'decrypt']
+    )
+    const ciphertext = await crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv },
+      key,
+      enc.encode(JSON.stringify(DATA))
+    )
+    const b64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes))
+    const legacy = {
+      format: 'fintrack-backup', version: 1, algorithm: 'AES-GCM', kdf: 'PBKDF2-SHA256',
+      iterations: 210_000, salt: b64(salt), iv: b64(iv),
+      data: b64(new Uint8Array(ciphertext)), createdAt: '2026-01-01T00:00:00.000Z',
+    }
+    await expect(decryptBackup(legacy, 'correct horse battery')).resolves.toEqual(DATA)
+  })
+
+  it('rejects envelopes with truncated salt or IV', async () => {
+    const envelope = await encryptBackup(DATA, 'correct horse battery')
+    const tampered = { ...envelope, salt: btoa('short') }
+    await expect(decryptBackup(tampered, 'correct horse battery')).rejects.toThrow(/salt|IV/)
+  })
+})

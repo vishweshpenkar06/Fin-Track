@@ -12,21 +12,30 @@ import {
   type Plan,
 } from './limits'
 
-export async function getUserPlan(userId: string): Promise<Plan> {
-  const [row] = await db.select({ plan: user.plan }).from(user).where(eq(user.id, userId))
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
+/** Query executor: the db handle, or a transaction (Sprint 05 serialized limits). */
+export type Executor = typeof db | Tx
+
+/** Lock the user row inside a transaction so limit check + insert serialize per user. */
+export async function lockUserRow(tx: Tx, userId: string): Promise<void> {
+  await tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for('update')
+}
+
+export async function getUserPlan(userId: string, ex: Executor = db): Promise<Plan> {
+  const [row] = await ex.select({ plan: user.plan }).from(user).where(eq(user.id, userId))
   return normalizePlan(row?.plan)
 }
 
-export async function getMonthlyTransactionCount(userId: string): Promise<number> {
+export async function getMonthlyTransactionCount(userId: string, ex: Executor = db): Promise<number> {
   const monthStart = startOfMonth(new Date())
   // The limit is advertised as "transactions/month" and the dashboard merges
   // income + expenses, so count both — expenses-only made income unlimited.
   const [[expenseRow], [incomeRow]] = await Promise.all([
-    db
+    ex
       .select({ total: sql<number>`count(*)::int` })
       .from(expense)
       .where(and(eq(expense.userId, userId), isNull(expense.deletedAt), gte(expense.createdAt, monthStart))),
-    db
+    ex
       .select({ total: sql<number>`count(*)::int` })
       .from(income)
       .where(and(eq(income.userId, userId), gte(income.createdAt, monthStart))),
@@ -35,8 +44,8 @@ export async function getMonthlyTransactionCount(userId: string): Promise<number
   return (expenseRow?.total ?? 0) + (incomeRow?.total ?? 0)
 }
 
-export async function getUsedAccounts(userId: string): Promise<string[]> {
-  const rows = await db
+export async function getUsedAccounts(userId: string, ex: Executor = db): Promise<string[]> {
+  const rows = await ex
     .selectDistinct({ method: expense.paymentMethod })
     .from(expense)
     .where(and(eq(expense.userId, userId), isNull(expense.deletedAt)))
@@ -97,19 +106,24 @@ export async function assertImportAllowed(userId: string): Promise<void> {
   if (!check.allowed) throw new Error(check.reason)
 }
 
-export async function assertTransactionLimit(userId: string, adding = 1): Promise<void> {
-  const [plan, used] = await Promise.all([getUserPlan(userId), getMonthlyTransactionCount(userId)])
+export async function assertTransactionLimit(
+  userId: string,
+  adding = 1,
+  ex: Executor = db
+): Promise<void> {
+  const [plan, used] = await Promise.all([getUserPlan(userId, ex), getMonthlyTransactionCount(userId, ex)])
   const check = checkTransactionLimit(plan, used, adding)
   if (!check.allowed) throw new Error(check.reason)
 }
 
 export async function assertNewAccountAllowed(
   userId: string,
-  paymentMethod: string | undefined
+  paymentMethod: string | undefined,
+  ex: Executor = db
 ): Promise<void> {
   if (!paymentMethod || paymentMethod.trim().toLowerCase() === 'cash') return
 
-  const [plan, accounts] = await Promise.all([getUserPlan(userId), getUsedAccounts(userId)])
+  const [plan, accounts] = await Promise.all([getUserPlan(userId, ex), getUsedAccounts(userId, ex)])
   const normalized = paymentMethod.trim().toLowerCase()
   const existing = new Set(accounts.map((account) => account.toLowerCase()))
   if (existing.has(normalized)) return

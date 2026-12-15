@@ -6,7 +6,7 @@ import { revalidatePath } from 'next/cache'
 import { db } from '@/lib/db'
 import { budget, expense } from '@/lib/db/schema'
 import { getUserId } from '@/lib/auth-utils'
-import { assertTransactionLimit } from '@/lib/billing/usage'
+import { assertTransactionLimit, lockUserRow } from '@/lib/billing/usage'
 import { incomingWins, isBlockedByTombstone } from '@/lib/local/conflict'
 import { isoDate, isoMonth as month } from '@/lib/validation'
 
@@ -154,8 +154,6 @@ async function applyExpense(userId: string, item: ExpenseMutation): Promise<Appl
     return { ok: true }
   }
 
-  if (!existing) await assertTransactionLimit(userId, 1)
-
   const values = {
     amount: item.payload.amount,
     category: item.payload.category,
@@ -170,11 +168,17 @@ async function applyExpense(userId: string, item: ExpenseMutation): Promise<Appl
   if (existing) {
     await db.update(expense).set(values).where(eq(expense.id, item.recordId))
   } else {
-    await db.insert(expense).values({
-      id: item.recordId,
-      userId,
-      ...values,
-      createdAt: new Date(updatedAt),
+    // Sprint 05: limit check + insert serialized per user (concurrent
+    // offline flushes could otherwise both pass the cap).
+    await db.transaction(async (tx) => {
+      await lockUserRow(tx, userId)
+      await assertTransactionLimit(userId, 1, tx)
+      await tx.insert(expense).values({
+        id: item.recordId,
+        userId,
+        ...values,
+        createdAt: new Date(updatedAt),
+      })
     })
   }
 
