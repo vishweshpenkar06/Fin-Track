@@ -3,6 +3,14 @@
 import { useState, useEffect } from 'react'
 import { Search, Plus, Edit2, Trash2, Calendar, Loader2 } from 'lucide-react'
 import { getExpenses, addExpense, updateExpense, deleteExpense } from '@/app/actions/expenses'
+import {
+  deleteLocalExpense,
+  flushLocalQueue,
+  hydrateExpenses,
+  isLocalFirstEnabled,
+  listLocalExpenses,
+  saveLocalExpense,
+} from '@/lib/local/local-first'
 import { CATEGORIES } from '@/lib/categories'
 import type { Expense } from '@/lib/types'
 
@@ -14,7 +22,11 @@ export default function ExpensesPage() {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
   const [deletingId, setDeletingId] = useState<string | null>(null)
+  const [importedNotice, setImportedNotice] = useState(false)
+  const [localMode, setLocalMode] = useState(false)
+  const [online, setOnline] = useState(true)
   const [formData, setFormData] = useState({
     description: '',
     amount: '',
@@ -23,15 +35,51 @@ export default function ExpensesPage() {
   })
 
   useEffect(() => {
-    loadExpenses()
+    const enabled = isLocalFirstEnabled()
+    setLocalMode(enabled)
+    setOnline(navigator.onLine)
+    void loadExpenses()
+    const params = new URLSearchParams(window.location.search)
+    setImportedNotice(params.get('imported') === '1')
+    if (params.get('new') === '1') setShowAddModal(true)
+    const initialCategory = params.get('category')
+    if (initialCategory && CATEGORIES.includes(initialCategory as (typeof CATEGORIES)[number])) {
+      setSelectedCategory(initialCategory)
+    }
+
+    const handleOnline = () => {
+      setOnline(true)
+      if (enabled) void flushLocalQueue().then(() => loadExpenses())
+    }
+    const handleOffline = () => setOnline(false)
+
+    window.addEventListener('online', handleOnline)
+    window.addEventListener('offline', handleOffline)
+    return () => {
+      window.removeEventListener('online', handleOnline)
+      window.removeEventListener('offline', handleOffline)
+    }
   }, [])
 
   const loadExpenses = async () => {
     try {
       setLoading(true)
-      const data = await getExpenses()
-      setExpenses(data)
+      if (isLocalFirstEnabled()) {
+        if (navigator.onLine) {
+          try {
+            await flushLocalQueue()
+            await hydrateExpenses(await getExpenses())
+          } catch (error) {
+            console.error('Online sync failed, using local data:', error)
+          }
+        }
+        setExpenses(await listLocalExpenses())
+        return
+      }
+
+      setExpenses(await getExpenses())
     } catch (error) {
+      setError(error instanceof Error ? error.message : 'Failed to load expenses.')
       console.error('Failed to load expenses:', error)
     } finally {
       setLoading(false)
@@ -46,10 +94,26 @@ export default function ExpensesPage() {
 
   const handleAddExpense = async () => {
     if (!formData.description || !formData.amount) return
+    const parsedAmount = parseFloat(formData.amount)
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0 || !formData.date) {
+      setError('Enter an amount greater than 0 and a date.')
+      return
+    }
 
+    setError('')
     setSaving(true)
     try {
-      if (editingId) {
+      if (isLocalFirstEnabled()) {
+        await saveLocalExpense({
+          id: editingId ?? undefined,
+          amount: parseFloat(formData.amount),
+          category: formData.category,
+          description: formData.description,
+          date: formData.date,
+        })
+        setEditingId(null)
+        if (navigator.onLine) await flushLocalQueue()
+      } else if (editingId) {
         await updateExpense(editingId, {
           amount: parseFloat(formData.amount),
           category: formData.category,
@@ -76,6 +140,7 @@ export default function ExpensesPage() {
 
       await loadExpenses()
     } catch (error) {
+      setError(error instanceof Error ? error.message : 'Failed to save expense.')
       console.error('Failed to save expense:', error)
     } finally {
       setSaving(false)
@@ -97,7 +162,12 @@ export default function ExpensesPage() {
     if (confirm('Are you sure you want to delete this expense?')) {
       setDeletingId(id)
       try {
-        await deleteExpense(id)
+        if (isLocalFirstEnabled()) {
+          await deleteLocalExpense(id)
+          if (navigator.onLine) await flushLocalQueue()
+        } else {
+          await deleteExpense(id)
+        }
         await loadExpenses()
       } catch (error) {
         console.error('Failed to delete expense:', error)
@@ -111,6 +181,9 @@ export default function ExpensesPage() {
 
   return (
     <div className="space-y-6">
+      {error && (
+        <div className="card p-4 border-destructive/30 bg-destructive/10 text-sm text-destructive">{error}</div>
+      )}
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
@@ -134,6 +207,21 @@ export default function ExpensesPage() {
           Add Expense
         </button>
       </div>
+
+      {localMode && !online && (
+        <div className="card p-4 border-budget-warning/30 bg-budget-warning/10 text-sm">
+          You&apos;re offline. Changes are saved on this device and will sync when you reconnect.
+        </div>
+      )}
+
+      {importedNotice && (
+        <div className="card p-4 border-primary/30 bg-primary/10 flex items-center justify-between gap-3">
+          <p className="text-sm">Imported transactions are now included below. Categories can be edited inline.</p>
+          <button onClick={() => setImportedNotice(false)} className="text-sm text-muted hover:text-foreground">
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {/* Search & Filter */}
       <div className="card p-4 space-y-4">

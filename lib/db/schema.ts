@@ -1,4 +1,4 @@
-import { pgTable, text, timestamp, boolean, numeric, date, jsonb, index } from 'drizzle-orm/pg-core'
+import { pgTable, text, timestamp, boolean, numeric, date, jsonb, index, uniqueIndex, integer } from 'drizzle-orm/pg-core'
 
 // --- Better Auth required tables -------------------------------------------
 // Column names are camelCase to match Better Auth's defaults. Do not rename.
@@ -10,6 +10,7 @@ export const user = pgTable('user', {
   emailVerified: boolean('emailVerified').notNull().default(false),
   image: text('image'),
   currency: text('currency').default('USD'),
+  plan: text('plan').notNull().default('free'),
   notificationPreferences: jsonb('notificationPreferences').default({ budgetAlerts: true, weeklySummary: true, aiInsights: false }),
   createdAt: timestamp('createdAt').notNull().defaultNow(),
   updatedAt: timestamp('updatedAt').notNull().defaultNow(),
@@ -60,12 +61,14 @@ export const verification = pgTable('verification', {
 export const expense = pgTable('expense', {
   id: text('id').primaryKey(),
   userId: text('userId').notNull(),
+  householdId: text('householdId'),
   amount: numeric('amount').notNull(),
   category: text('category').notNull(),
   description: text('description'),
   date: date('date').notNull(),
   paymentMethod: text('paymentMethod').default('cash'),
   receipt: text('receipt'),
+  importHash: text('importHash'),
   isRecurring: boolean('isRecurring').default(false),
   recurringFrequency: text('recurringFrequency'), // daily, weekly, monthly, yearly
   recurringEndDate: date('recurringEndDate'),
@@ -74,6 +77,8 @@ export const expense = pgTable('expense', {
 }, (table) => [
   index('expense_userId_date_idx').on(table.userId, table.date),
   index('expense_userId_category_idx').on(table.userId, table.category),
+  index('expense_householdId_idx').on(table.householdId),
+  uniqueIndex('expense_userId_importHash_unique').on(table.userId, table.importHash),
 ])
 
 export const budget = pgTable('budget', {
@@ -97,6 +102,7 @@ export const income = pgTable('income', {
   source: text('source').notNull(),
   date: date('date').notNull(),
   description: text('description'),
+  importHash: text('importHash'),
   isRecurring: boolean('isRecurring').default(false),
   recurringFrequency: text('recurringFrequency'),
   recurringEndDate: date('recurringEndDate'),
@@ -104,6 +110,7 @@ export const income = pgTable('income', {
   updatedAt: timestamp('updatedAt').notNull().defaultNow(),
 }, (table) => [
   index('income_userId_date_idx').on(table.userId, table.date),
+  uniqueIndex('income_userId_importHash_unique').on(table.userId, table.importHash),
 ])
 
 // New: Financial goals
@@ -119,4 +126,71 @@ export const goal = pgTable('goal', {
   updatedAt: timestamp('updatedAt').notNull().defaultNow(),
 }, (table) => [
   index('goal_userId_idx').on(table.userId),
+])
+
+// New: user category correction rules (applied before keyword/AI matching)
+export const categoryRule = pgTable('category_rule', {
+  id: text('id').primaryKey(),
+  userId: text('userId').notNull(),
+  merchantPattern: text('merchantPattern').notNull(),
+  category: text('category').notNull(),
+  createdAt: timestamp('createdAt').notNull().defaultNow(),
+  updatedAt: timestamp('updatedAt').notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex('category_rule_userId_pattern_unique').on(table.userId, table.merchantPattern),
+  index('category_rule_userId_idx').on(table.userId),
+])
+
+// New: detected recurring payment series
+export const recurringSeries = pgTable('recurring_series', {
+  id: text('id').primaryKey(),
+  userId: text('userId').notNull(),
+  merchantPattern: text('merchantPattern').notNull(),
+  category: text('category').notNull(),
+  frequency: text('frequency').notNull(),
+  averageAmount: numeric('averageAmount').notNull(),
+  lastDate: date('lastDate').notNull(),
+  nextExpectedDate: date('nextExpectedDate').notNull(),
+  occurrences: integer('occurrences').notNull().default(0),
+  confidence: integer('confidence').notNull().default(0),
+  active: boolean('active').notNull().default(true),
+  createdAt: timestamp('createdAt').notNull().defaultNow(),
+  updatedAt: timestamp('updatedAt').notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex('recurring_series_userId_merchant_unique').on(table.userId, table.merchantPattern),
+  index('recurring_series_userId_nextDate_idx').on(table.userId, table.nextExpectedDate),
+])
+
+// New: shared household budgets
+export const household = pgTable('household', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  ownerId: text('ownerId').notNull(),
+  inviteCode: text('inviteCode').notNull().unique(),
+  createdAt: timestamp('createdAt').notNull().defaultNow(),
+  updatedAt: timestamp('updatedAt').notNull().defaultNow(),
+})
+
+export const householdMember = pgTable('household_member', {
+  id: text('id').primaryKey(),
+  householdId: text('householdId').notNull().references(() => household.id, { onDelete: 'cascade' }),
+  userId: text('userId').notNull(),
+  role: text('role').notNull().default('member'), // owner, member
+  shareWeight: numeric('shareWeight').notNull().default('1'),
+  createdAt: timestamp('createdAt').notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex('household_member_household_user_unique').on(table.householdId, table.userId),
+  index('household_member_userId_idx').on(table.userId),
+])
+
+export const householdBudget = pgTable('household_budget', {
+  id: text('id').primaryKey(),
+  householdId: text('householdId').notNull().references(() => household.id, { onDelete: 'cascade' }),
+  category: text('category').notNull(),
+  limit: numeric('limit').notNull(),
+  month: text('month').notNull(),
+  createdAt: timestamp('createdAt').notNull().defaultNow(),
+  updatedAt: timestamp('updatedAt').notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex('household_budget_household_category_month_unique').on(table.householdId, table.category, table.month),
 ])

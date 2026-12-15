@@ -2,6 +2,7 @@
 // No external API needed — uses linear regression and trend analysis
 
 interface SpendingData {
+  id?: string
   date: string
   amount: number
   category?: string
@@ -96,8 +97,8 @@ export function predictCategorySpending(
 export function detectSpendingAnomalies(
   expenses: SpendingData[],
   threshold: number = 2
-): { date: string; amount: number; category: string; zScore: number }[] {
-  const anomalies: { date: string; amount: number; category: string; zScore: number }[] = []
+): { id?: string; date: string; amount: number; category: string; zScore: number }[] {
+  const anomalies: { id?: string; date: string; amount: number; category: string; zScore: number }[] = []
 
   // Group by category
   const byCategory: Record<string, number[]> = {}
@@ -107,21 +108,29 @@ export function detectSpendingAnomalies(
     byCategory[cat].push(exp.amount)
   }
 
+  // Precompute per-category stats once — recomputing mean/variance inside
+  // the loop made this O(n²) over an unbounded expense list.
+  const statsByCategory: Record<string, { mean: number; stdDev: number }> = {}
+  for (const [cat, amounts] of Object.entries(byCategory)) {
+    if (amounts.length < 3) continue
+    const mean = amounts.reduce((s, a) => s + a, 0) / amounts.length
+    const variance = amounts.reduce((s, a) => s + (a - mean) ** 2, 0) / amounts.length
+    statsByCategory[cat] = { mean, stdDev: Math.sqrt(variance) }
+  }
+
   // Calculate z-scores
   for (const exp of expenses) {
     const cat = exp.category || 'Other'
-    const amounts = byCategory[cat]
-    if (amounts.length < 3) continue
-
-    const mean = amounts.reduce((s, a) => s + a, 0) / amounts.length
-    const variance = amounts.reduce((s, a) => s + (a - mean) ** 2, 0) / amounts.length
-    const stdDev = Math.sqrt(variance)
+    const stats = statsByCategory[cat]
+    if (!stats) continue
+    const { mean, stdDev } = stats
 
     if (stdDev === 0) continue
 
     const zScore = (exp.amount - mean) / stdDev
     if (Math.abs(zScore) > threshold) {
       anomalies.push({
+        id: exp.id,
         date: exp.date,
         amount: exp.amount,
         category: cat,

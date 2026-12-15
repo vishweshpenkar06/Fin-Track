@@ -4,7 +4,7 @@ import { auth } from '@/lib/auth'
 import { redirect } from 'next/navigation'
 import { headers } from 'next/headers'
 import Link from 'next/link'
-import { Lightbulb, AlertTriangle } from 'lucide-react'
+import { Lightbulb, AlertTriangle, CalendarClock } from 'lucide-react'
 import { getExpenses } from '@/app/actions/expenses'
 import { getBudgets } from '@/app/actions/budgets'
 import { getIncome, getTotalIncome } from '@/app/actions/income'
@@ -16,6 +16,7 @@ import { db } from '@/lib/db'
 import { expense, income } from '@/lib/db/schema'
 import { eq, and, gte, lte } from 'drizzle-orm'
 import { getUserId } from '@/lib/auth-utils'
+import { getUpcomingBills } from '@/lib/ai/recurring-store'
 
 export default async function DashboardPage() {
   const session = await auth.api.getSession({ headers: await headers() })
@@ -31,6 +32,7 @@ export default async function DashboardPage() {
   const incomes = await getIncome({ startDate: monthStart })
   const totalIncome = await getTotalIncome(currentMonth)
   const insights = await generateInsights()
+  const { dueSoon } = await getUpcomingBills(userId, 30)
 
   // Calculate totals
   const totalExpenses = expenses.reduce((sum, exp) => sum + parseFloat(exp.amount), 0)
@@ -99,6 +101,23 @@ export default async function DashboardPage() {
         <h1 className="text-3xl font-bold">Welcome back, {session.user.name || 'User'}</h1>
         <p className="text-muted mt-2">Here&apos;s your financial summary for {currentMonth}</p>
       </div>
+
+      {dueSoon.length > 0 && (
+        <Link
+          href="/recurring"
+          className="card p-4 border-budget-warning/40 bg-budget-warning/10 flex items-start gap-3"
+        >
+          <CalendarClock className="w-5 h-5 mt-0.5 text-budget-warning shrink-0" />
+          <div>
+            <p className="font-medium">Bills due in the next 3 days</p>
+            <p className="text-sm text-muted">
+              {dueSoon
+                .map((bill) => `${bill.merchantPattern} (₹${bill.averageAmount.toFixed(2)})`)
+                .join(' · ')}
+            </p>
+          </div>
+        </Link>
+      )}
 
       {/* Key Metrics */}
       <SummaryCards

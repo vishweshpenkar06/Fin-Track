@@ -8,6 +8,10 @@ export async function POST(request: NextRequest) {
   const body = await request.json().catch(() => ({}))
   const { secret } = body
 
+  // Fail closed: an unset secret would match a body with no `secret` field.
+  if (!process.env.CRON_SECRET) {
+    return NextResponse.json({ error: 'Cron secret not configured' }, { status: 503 })
+  }
   if (secret !== process.env.CRON_SECRET) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }

@@ -1,12 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { user, expense, income, budget } from '@/lib/db/schema'
-import { eq, and, gte, lte } from 'drizzle-orm'
+import { eq, and, gte, lte, sql } from 'drizzle-orm'
 import { sendWeeklySummary } from '@/lib/email'
 import { formatLocalDate, getCurrentMonth } from '@/lib/date-utils'
 import { startOfWeek, endOfWeek, subWeeks } from 'date-fns'
 
 export async function GET(request: NextRequest) {
+  // Fail closed: with CRON_SECRET unset the comparison below would expect the
+  // literal "Bearer undefined", which anyone can send.
+  if (!process.env.CRON_SECRET) {
+    return NextResponse.json({ error: 'Cron secret not configured' }, { status: 503 })
+  }
   const authHeader = request.headers.get('authorization')
   if (authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -20,7 +25,9 @@ export async function GET(request: NextRequest) {
     const usersWithWeeklySummary = await db
       .select()
       .from(user)
-      .where(eq(user.notificationPreferences, { budgetAlerts: true, weeklySummary: true, aiInsights: false }))
+      // Containment (@>), not equality: exact jsonb equality would miss any
+      // user who toggled another preference (e.g. aiInsights: true).
+      .where(sql`${user.notificationPreferences} @> '{"weeklySummary":true}'::jsonb`)
 
     let emailsSent = 0
 

@@ -2,14 +2,12 @@ import { drizzle } from 'drizzle-orm/node-postgres'
 import { Pool } from 'pg'
 import * as schema from './schema'
 
-const connectionString = process.env.DATABASE_URL
-
-if (!connectionString) {
-  throw new Error(
-    'DATABASE_URL environment variable is missing. ' +
-    'Set it in .env.local or your deployment environment.'
-  )
-}
+// ponytail: don't throw at import time — `next build` imports every route, so
+// a missing env var would fail the build even for pages that never query.
+// pg connects lazily, so a placeholder lets the build pass; real queries
+// against a misconfigured deploy still fail at connection time.
+const connectionString =
+  process.env.DATABASE_URL ?? 'postgresql://missing:missing@localhost:5432/missing_fintrack'
 
 // Create pool with serverless-optimized settings
 export const pool = new Pool({

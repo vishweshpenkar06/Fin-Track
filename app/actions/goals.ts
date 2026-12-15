@@ -50,7 +50,7 @@ export async function addGoal(data: {
     id,
     userId,
     name: parsed.data.name,
-    targetAmount: parsed.data.targetAmount.toString(),
+    targetAmount: Number(parsed.data.targetAmount.toFixed(2)).toString(),
     currentAmount: '0',
     deadline: parsed.data.deadline,
     category: parsed.data.category,
@@ -85,8 +85,16 @@ export async function updateGoal(
     .update(goal)
     .set({
       ...parsed.data,
-      targetAmount: parsed.data.targetAmount?.toString(),
-      currentAmount: parsed.data.currentAmount?.toString(),
+      // Round at the write boundary: float sums like 0.1 + 0.2 stringify to
+      // "0.30000000000000004", which then fails the backup amount schema.
+      targetAmount:
+        parsed.data.targetAmount === undefined
+          ? undefined
+          : Number(parsed.data.targetAmount.toFixed(2)).toString(),
+      currentAmount:
+        parsed.data.currentAmount === undefined
+          ? undefined
+          : Number(parsed.data.currentAmount.toFixed(2)).toString(),
       updatedAt: new Date(),
     })
     .where(and(eq(goal.id, id), eq(goal.userId, userId)))

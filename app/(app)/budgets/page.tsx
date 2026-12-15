@@ -3,6 +3,14 @@
 import { useState, useEffect } from 'react'
 import { Plus, Edit2, Trash2, TrendingUp, Loader2 } from 'lucide-react'
 import { getBudgets, addBudget, updateBudget, deleteBudget } from '@/app/actions/budgets'
+import {
+  deleteLocalBudget,
+  flushLocalQueue,
+  hydrateBudgets,
+  isLocalFirstEnabled,
+  listLocalBudgets,
+  saveLocalBudget,
+} from '@/lib/local/local-first'
 import { CATEGORIES } from '@/lib/categories'
 import { getCurrentMonth } from '@/lib/date-utils'
 import type { Budget } from '@/lib/types'
@@ -33,23 +41,55 @@ export default function BudgetsPage() {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
   const [deletingId, setDeletingId] = useState<string | null>(null)
+  const [localMode, setLocalMode] = useState(false)
+  const [online, setOnline] = useState(true)
   const [formData, setFormData] = useState({
     category: 'Groceries',
     limit: '',
   })
 
   useEffect(() => {
-    loadBudgets()
+    const enabled = isLocalFirstEnabled()
+    setLocalMode(enabled)
+    setOnline(navigator.onLine)
+    void loadBudgets()
+
+    const handleOnline = () => {
+      setOnline(true)
+      if (enabled) void flushLocalQueue().then(() => loadBudgets())
+    }
+    const handleOffline = () => setOnline(false)
+
+    window.addEventListener('online', handleOnline)
+    window.addEventListener('offline', handleOffline)
+    return () => {
+      window.removeEventListener('online', handleOnline)
+      window.removeEventListener('offline', handleOffline)
+    }
   }, [])
 
   const loadBudgets = async () => {
     try {
       setLoading(true)
       const currentMonth = getCurrentMonth()
-      const data = await getBudgets(currentMonth)
-      setBudgets(data)
+      if (isLocalFirstEnabled()) {
+        if (navigator.onLine) {
+          try {
+            await flushLocalQueue()
+            await hydrateBudgets(await getBudgets())
+          } catch (error) {
+            console.error('Online sync failed, using local data:', error)
+          }
+        }
+        setBudgets(await listLocalBudgets(currentMonth))
+        return
+      }
+
+      setBudgets(await getBudgets(currentMonth))
     } catch (error) {
+      setError(error instanceof Error ? error.message : 'Failed to load budgets.')
       console.error('Failed to load budgets:', error)
     } finally {
       setLoading(false)
@@ -58,12 +98,27 @@ export default function BudgetsPage() {
 
   const handleAddBudget = async () => {
     if (!formData.limit || !formData.category) return
+    const parsedLimit = parseFloat(formData.limit)
+    if (!Number.isFinite(parsedLimit) || parsedLimit <= 0) {
+      setError('Enter a limit greater than 0.')
+      return
+    }
 
+    setError('')
     setSaving(true)
     try {
       const currentMonth = getCurrentMonth()
 
-      if (editingId) {
+      if (isLocalFirstEnabled()) {
+        await saveLocalBudget({
+          id: editingId ?? undefined,
+          category: formData.category,
+          limit: parseFloat(formData.limit),
+          month: currentMonth,
+        })
+        setEditingId(null)
+        if (navigator.onLine) await flushLocalQueue()
+      } else if (editingId) {
         await updateBudget(editingId, {
           limit: parseFloat(formData.limit),
         })
@@ -84,6 +139,7 @@ export default function BudgetsPage() {
 
       await loadBudgets()
     } catch (error) {
+      setError(error instanceof Error ? error.message : 'Failed to save budget.')
       console.error('Failed to save budget:', error)
     } finally {
       setSaving(false)
@@ -103,7 +159,12 @@ export default function BudgetsPage() {
     if (confirm('Are you sure you want to delete this budget?')) {
       setDeletingId(id)
       try {
-        await deleteBudget(id)
+        if (isLocalFirstEnabled()) {
+          await deleteLocalBudget(id)
+          if (navigator.onLine) await flushLocalQueue()
+        } else {
+          await deleteBudget(id)
+        }
         await loadBudgets()
       } catch (error) {
         console.error('Failed to delete budget:', error)
@@ -120,6 +181,15 @@ export default function BudgetsPage() {
 
   return (
     <div className="space-y-6">
+      {error && (
+        <div className="card p-4 border-destructive/30 bg-destructive/10 text-sm text-destructive">{error}</div>
+      )}
+      {localMode && !online && (
+        <div className="card p-4 border-budget-warning/30 bg-budget-warning/10 text-sm">
+          You&apos;re offline. Budget changes are saved on this device and will sync when you reconnect.
+        </div>
+      )}
+
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>

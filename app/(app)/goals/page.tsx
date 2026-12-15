@@ -19,6 +19,7 @@ export default function GoalsPage() {
   const [goals, setGoals] = useState<Goal[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [showAddModal, setShowAddModal] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -37,6 +38,7 @@ export default function GoalsPage() {
       const data = await getGoals()
       setGoals(data as Goal[])
     } catch (error) {
+      setError(error instanceof Error ? error.message : 'Failed to load goals.')
       console.error('Failed to load goals:', error)
     } finally {
       setLoading(false)
@@ -45,6 +47,12 @@ export default function GoalsPage() {
 
   const handleAddGoal = async () => {
     if (!formData.name || !formData.targetAmount) return
+    const parsedTarget = parseFloat(formData.targetAmount)
+    if (!Number.isFinite(parsedTarget) || parsedTarget <= 0) {
+      setError('Enter a target greater than 0.')
+      return
+    }
+    setError('')
     setSaving(true)
     try {
       if (editingId) {
@@ -67,6 +75,7 @@ export default function GoalsPage() {
       setFormData({ name: '', targetAmount: '', deadline: '', category: '' })
       await loadGoals()
     } catch (error) {
+      setError(error instanceof Error ? error.message : 'Failed to save goal.')
       console.error('Failed to save goal:', error)
     } finally {
       setSaving(false)
@@ -100,10 +109,18 @@ export default function GoalsPage() {
 
   const handleAddProgress = async (g: Goal) => {
     const amount = prompt('Add progress amount ($):')
-    if (amount && !isNaN(parseFloat(amount))) {
-      const newAmount = parseFloat(g.currentAmount) + parseFloat(amount)
+    const parsed = amount ? parseFloat(amount) : NaN
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+      if (amount) setError('Enter a progress amount greater than 0.')
+      return
+    }
+    try {
+      setError('')
+      const newAmount = Math.round((parseFloat(g.currentAmount) + parsed) * 100) / 100
       await updateGoal(g.id, { currentAmount: newAmount })
       await loadGoals()
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Failed to add progress.')
     }
   }
 
@@ -112,6 +129,9 @@ export default function GoalsPage() {
 
   return (
     <div className="space-y-6">
+      {error && (
+        <div className="card p-4 border-destructive/30 bg-destructive/10 text-sm text-destructive">{error}</div>
+      )}
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-3xl font-bold">Financial Goals</h1>

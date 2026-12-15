@@ -9,6 +9,8 @@ import { CATEGORIES } from '@/lib/categories'
 import { getUserId } from '@/lib/auth-utils'
 import { formatLocalDate, getCurrentMonth } from '@/lib/date-utils'
 import { endOfMonth, parseISO } from 'date-fns'
+import { assertNewAccountAllowed, assertTransactionLimit } from '@/lib/billing/usage'
+import { upsertCategoryRule } from '@/lib/ai/user-rules'
 
 const EXPENSE_CATEGORIES = CATEGORIES.filter(c => c !== 'Income') as unknown as [string, ...string[]]
 
@@ -70,6 +72,8 @@ export async function addExpense(data: {
   }
 
   const userId = await getUserId()
+  await assertTransactionLimit(userId, 1)
+  await assertNewAccountAllowed(userId, parsed.data.paymentMethod)
 
   const id = crypto.randomUUID()
   await db.insert(expense).values({
@@ -109,6 +113,16 @@ export async function updateExpense(
   }
 
   const userId = await getUserId()
+  // Changing paymentMethod to a new account must respect the same limit as
+  // addExpense, or the account cap is bypassable via edits.
+  if (parsed.data.paymentMethod) {
+    await assertNewAccountAllowed(userId, parsed.data.paymentMethod)
+  }
+
+  const [existing] = await db
+    .select({ description: expense.description, category: expense.category })
+    .from(expense)
+    .where(and(eq(expense.id, id), eq(expense.userId, userId)))
 
   await db
     .update(expense)
@@ -118,6 +132,12 @@ export async function updateExpense(
       updatedAt: new Date(),
     })
     .where(and(eq(expense.id, id), eq(expense.userId, userId)))
+
+  const nextCategory = parsed.data.category
+  const description = parsed.data.description ?? existing?.description
+  if (existing && nextCategory && nextCategory !== existing.category && description) {
+    await upsertCategoryRule(userId, description, nextCategory)
+  }
 
   revalidatePath('/expenses')
   revalidatePath('/dashboard')

@@ -1,7 +1,5 @@
 import { Resend } from 'resend'
 
-const resend = new Resend(process.env.RESEND_API_KEY)
-
 interface WeeklySummaryData {
   userName: string
   userEmail: string
@@ -13,6 +11,10 @@ interface WeeklySummaryData {
 }
 
 export async function sendWeeklySummary(data: WeeklySummaryData) {
+  const apiKey = process.env.RESEND_API_KEY
+  if (!apiKey) throw new Error('RESEND_API_KEY is not configured')
+
+  const resend = new Resend(apiKey)
   const { userName, userEmail, totalSpent, totalIncome, topCategories, budgetAlerts, period } = data
 
   const balance = totalIncome - totalSpent

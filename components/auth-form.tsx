@@ -20,19 +20,25 @@ export default function AuthForm({ mode }: { mode: 'sign-in' | 'sign-up' }) {
     setError(null)
     setLoading(true)
 
-    const { error } = isSignUp
-      ? await authClient.signUp.email({ email, password, name })
-      : await authClient.signIn.email({ email, password })
+    try {
+      const { error } = isSignUp
+        ? await authClient.signUp.email({ email, password, name })
+        : await authClient.signIn.email({ email, password })
 
-    setLoading(false)
+      if (error) {
+        setError(error.message ?? 'Something went wrong')
+        return
+      }
 
-    if (error) {
-      setError(error.message ?? 'Something went wrong')
-      return
+      router.push('/dashboard')
+      router.refresh()
+    } catch {
+      // Network failures throw instead of returning { error } — without this
+      // the button would stay disabled on its spinner forever.
+      setError('Could not reach the server. Check your connection and try again.')
+    } finally {
+      setLoading(false)
     }
-
-    router.push('/dashboard')
-    router.refresh()
   }
 
   return (

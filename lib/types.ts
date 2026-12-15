@@ -1,12 +1,16 @@
 export interface Expense {
   id: string
   userId: string
+  householdId?: string | null
   amount: string
   category: string
   description: string | null
   date: string
   paymentMethod: string | null
   receipt: string | null
+  importHash?: string | null
+  isRecurring?: boolean | null
+  recurringFrequency?: string | null
   createdAt: Date
   updatedAt: Date
 }

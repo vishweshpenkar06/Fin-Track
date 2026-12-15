@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import Link from 'next/link'
 import { Brain, TrendingUp, AlertTriangle, Lightbulb, Loader2, Sparkles } from 'lucide-react'
 import { getAIInsights, type AIInsight } from '@/app/actions/ai-insights'
 
@@ -79,7 +80,28 @@ export default function InsightsPage() {
                   </div>
                   <p className="text-sm text-muted">{insight.description}</p>
                   {insight.amount !== undefined && (
-                    <p className="text-lg font-bold mt-2">${insight.amount.toFixed(2)}</p>
+                    <p className="text-lg font-bold mt-2">
+                      ₹{insight.amount.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                    </p>
+                  )}
+                  {insight.evidence.length > 0 && (
+                    <ul className="mt-4 space-y-1.5 border-t border-border pt-3">
+                      {insight.evidence.map((item, evidenceIndex) => (
+                        <li
+                          key={`${item.label}-${evidenceIndex}`}
+                          className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted"
+                        >
+                          <span>{item.label}</span>
+                          {item.href ? (
+                            <Link href={item.href} className="text-primary hover:underline">
+                              {item.value}
+                            </Link>
+                          ) : (
+                            <span>{item.value}</span>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
                   )}
                 </div>
               </div>

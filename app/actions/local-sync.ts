@@ -1,0 +1,202 @@
+'use server'
+
+import { z } from 'zod'
+import { eq } from 'drizzle-orm'
+import { revalidatePath } from 'next/cache'
+import { db } from '@/lib/db'
+import { budget, expense } from '@/lib/db/schema'
+import { getUserId } from '@/lib/auth-utils'
+import { assertTransactionLimit } from '@/lib/billing/usage'
+import { incomingWins } from '@/lib/local/conflict'
+
+const amount = z
+  .string()
+  .regex(/^\d+(\.\d{1,2})?$/, 'Invalid amount')
+  .refine((v) => parseFloat(v) > 0, 'Amount must be positive')
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date')
+const month = z.string().regex(/^\d{4}-\d{2}$/, 'Invalid month')
+
+const mutationSchema = z.discriminatedUnion('entity', [
+  z.object({
+    entity: z.literal('expense'),
+    operation: z.literal('upsert'),
+    recordId: z.string().min(1),
+    updatedAt: z.number().int().nonnegative(),
+    payload: z.object({
+      amount,
+      category: z.string().min(1).max(50),
+      description: z.string().max(500),
+      date: isoDate,
+      paymentMethod: z.string().max(50).optional(),
+    }),
+  }),
+  z.object({
+    entity: z.literal('expense'),
+    operation: z.literal('delete'),
+    recordId: z.string().min(1),
+    updatedAt: z.number().int().nonnegative(),
+    payload: z.record(z.string(), z.unknown()).optional(),
+  }),
+  z.object({
+    entity: z.literal('budget'),
+    operation: z.literal('upsert'),
+    recordId: z.string().min(1),
+    updatedAt: z.number().int().nonnegative(),
+    payload: z.object({
+      category: z.string().min(1).max(50),
+      limit: amount,
+      month,
+      alerts: z.boolean().optional(),
+    }),
+  }),
+  z.object({
+    entity: z.literal('budget'),
+    operation: z.literal('delete'),
+    recordId: z.string().min(1),
+    updatedAt: z.number().int().nonnegative(),
+    payload: z.record(z.string(), z.unknown()).optional(),
+  }),
+])
+
+export async function pushLocalMutations(
+  rawItems: unknown
+): Promise<{ applied: number; skipped: number; results: boolean[] }> {
+  const userId = await getUserId()
+  if (!Array.isArray(rawItems) || rawItems.length > 500) {
+    throw new Error('Invalid local changes')
+  }
+
+  let applied = 0
+  let skipped = 0
+  // Per-item outcome, aligned with the input order. The client must only
+  // drop queue entries the server actually applied — dropped-but-skipped
+  // items vanish silently (e.g. over the monthly transaction limit).
+  const results: boolean[] = []
+
+  for (const raw of rawItems) {
+    // Parse per item: one poisoned entry must not fail the whole batch.
+    const parsed = mutationSchema.safeParse(raw)
+    if (!parsed.success) {
+      results.push(false)
+      skipped++
+      continue
+    }
+    try {
+      const ok =
+        parsed.data.entity === 'expense'
+          ? await applyExpense(userId, parsed.data)
+          : await applyBudget(userId, parsed.data)
+
+      results.push(ok)
+      if (ok) applied++
+      else skipped++
+    } catch (error) {
+      console.error('Local mutation failed:', error)
+      results.push(false)
+      skipped++
+    }
+  }
+
+  revalidatePath('/expenses')
+  revalidatePath('/budgets')
+  revalidatePath('/dashboard')
+
+  return { applied, skipped, results }
+}
+
+// Client timestamps are untrusted: a clock a year ahead would win every
+// last-write-wins comparison forever. Clamp to now + small skew allowance.
+function clampUpdatedAt(updatedAt: number): number {
+  return Math.min(updatedAt, Date.now() + 5 * 60_000)
+}
+
+type ExpenseMutation = Extract<z.infer<typeof mutationSchema>, { entity: 'expense' }>
+type BudgetMutation = Extract<z.infer<typeof mutationSchema>, { entity: 'budget' }>
+
+async function applyExpense(userId: string, item: ExpenseMutation): Promise<boolean> {
+  const [existing] = await db
+    .select({
+      id: expense.id,
+      userId: expense.userId,
+      updatedAt: expense.updatedAt,
+      createdAt: expense.createdAt,
+    })
+    .from(expense)
+    .where(eq(expense.id, item.recordId))
+
+  const updatedAt = clampUpdatedAt(item.updatedAt)
+  if (existing && existing.userId !== userId) return false
+  if (existing && !incomingWins(updatedAt, existing.updatedAt.getTime())) return false
+
+  if (item.operation === 'delete') {
+    if (existing) await db.delete(expense).where(eq(expense.id, item.recordId))
+    return true
+  }
+
+  if (!existing) await assertTransactionLimit(userId, 1)
+
+  const values = {
+    amount: item.payload.amount,
+    category: item.payload.category,
+    description: item.payload.description,
+    date: item.payload.date,
+    paymentMethod: item.payload.paymentMethod ?? 'cash',
+    updatedAt: new Date(updatedAt),
+  }
+
+  if (existing) {
+    await db.update(expense).set(values).where(eq(expense.id, item.recordId))
+  } else {
+    await db.insert(expense).values({
+      id: item.recordId,
+      userId,
+      ...values,
+      createdAt: new Date(updatedAt),
+    })
+  }
+
+  return true
+}
+
+async function applyBudget(userId: string, item: BudgetMutation): Promise<boolean> {
+  const [existing] = await db
+    .select({
+      id: budget.id,
+      userId: budget.userId,
+      updatedAt: budget.updatedAt,
+      createdAt: budget.createdAt,
+    })
+    .from(budget)
+    .where(eq(budget.id, item.recordId))
+
+  const updatedAt = clampUpdatedAt(item.updatedAt)
+  if (existing && existing.userId !== userId) return false
+  if (existing && !incomingWins(updatedAt, existing.updatedAt.getTime())) return false
+
+  if (item.operation === 'delete') {
+    if (existing) await db.delete(budget).where(eq(budget.id, item.recordId))
+    return true
+  }
+
+  const values = {
+    category: item.payload.category,
+    limit: item.payload.limit,
+    month: item.payload.month,
+    alerts: item.payload.alerts ?? true,
+    updatedAt: new Date(updatedAt),
+  }
+
+  if (existing) {
+    await db.update(budget).set(values).where(eq(budget.id, item.recordId))
+  } else {
+    await db.insert(budget).values({
+      id: item.recordId,
+      userId,
+      ...values,
+      spent: '0',
+      createdAt: new Date(updatedAt),
+    })
+  }
+
+  return true
+}

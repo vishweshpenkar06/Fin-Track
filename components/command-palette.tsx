@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useRouter } from 'next/navigation'
-import { Search, Plus, LayoutDashboard, Receipt, PiggyBank, BarChart3, Settings, Target, X } from 'lucide-react'
+import { Search, Plus, LayoutDashboard, Receipt, PiggyBank, BarChart3, Settings, Target, X, Upload, Repeat, Users } from 'lucide-react'
 
 interface CommandItem {
   id: string
@@ -23,10 +23,13 @@ export default function CommandPalette() {
     { id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard className="w-4 h-4" />, action: () => router.push('/dashboard'), category: 'navigation' },
     { id: 'expenses', label: 'Expenses', icon: <Receipt className="w-4 h-4" />, action: () => router.push('/expenses'), category: 'navigation' },
     { id: 'budgets', label: 'Budgets', icon: <PiggyBank className="w-4 h-4" />, action: () => router.push('/budgets'), category: 'navigation' },
+    { id: 'import', label: 'Import Statement', icon: <Upload className="w-4 h-4" />, action: () => router.push('/import'), category: 'navigation' },
+    { id: 'recurring', label: 'Recurring Bills', icon: <Repeat className="w-4 h-4" />, action: () => router.push('/recurring'), category: 'navigation' },
+    { id: 'household', label: 'Household', icon: <Users className="w-4 h-4" />, action: () => router.push('/household'), category: 'navigation' },
     { id: 'goals', label: 'Goals', icon: <Target className="w-4 h-4" />, action: () => router.push('/goals'), category: 'navigation' },
     { id: 'reports', label: 'Reports', icon: <BarChart3 className="w-4 h-4" />, action: () => router.push('/reports'), category: 'navigation' },
     { id: 'settings', label: 'Settings', icon: <Settings className="w-4 h-4" />, action: () => router.push('/settings'), category: 'navigation' },
-    { id: 'add-expense', label: 'Add Expense', icon: <Plus className="w-4 h-4" />, action: () => router.push('/expenses'), category: 'actions' },
+    { id: 'add-expense', label: 'Add Expense', icon: <Plus className="w-4 h-4" />, action: () => router.push('/expenses?new=1'), category: 'actions' },
   ]
 
   const filtered = commands.filter(cmd =>

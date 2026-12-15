@@ -2,8 +2,18 @@
 
 import { auth } from '@/lib/auth'
 import { db } from '@/lib/db'
-import { expense, budget, income, user } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
+import {
+  expense,
+  budget,
+  income,
+  user,
+  goal,
+  categoryRule,
+  recurringSeries,
+  household,
+  householdMember,
+} from '@/lib/db/schema'
+import { eq, inArray } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
 import { getUserId } from '@/lib/auth-utils'
 
@@ -45,19 +55,38 @@ export async function deleteAllUserData() {
   const userId = await getUserId()
 
   try {
-    // Delete all expenses
+    const ownedHouseholds = await db
+      .select({ id: household.id })
+      .from(household)
+      .where(eq(household.ownerId, userId))
+    const ownedHouseholdIds = ownedHouseholds.map((row) => row.id)
+
+    if (ownedHouseholdIds.length > 0) {
+      await db
+        .update(expense)
+        .set({ householdId: null })
+        .where(inArray(expense.householdId, ownedHouseholdIds))
+    }
+
+    await db.delete(householdMember).where(eq(householdMember.userId, userId))
+    if (ownedHouseholdIds.length > 0) {
+      await db.delete(household).where(inArray(household.id, ownedHouseholdIds))
+    }
+
     await db.delete(expense).where(eq(expense.userId, userId))
-
-    // Delete all budgets
     await db.delete(budget).where(eq(budget.userId, userId))
-
-    // Delete all income
     await db.delete(income).where(eq(income.userId, userId))
+    await db.delete(goal).where(eq(goal.userId, userId))
+    await db.delete(categoryRule).where(eq(categoryRule.userId, userId))
+    await db.delete(recurringSeries).where(eq(recurringSeries.userId, userId))
 
     revalidatePath('/dashboard')
     revalidatePath('/expenses')
     revalidatePath('/budgets')
     revalidatePath('/reports')
+    revalidatePath('/goals')
+    revalidatePath('/household')
+    revalidatePath('/recurring')
     return { success: true }
   } catch (error) {
     console.error('Failed to delete user data:', error)

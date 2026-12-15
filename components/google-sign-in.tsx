@@ -6,21 +6,30 @@ import { authClient } from '@/lib/auth-client'
 
 export default function GoogleSignIn() {
   const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
   const handleGoogleSignIn = async () => {
     setLoading(true)
+    setError(null)
     try {
-      await authClient.signIn.social({
+      // better-auth returns API errors instead of throwing; surface them
+      // instead of spinning forever on a failed flow.
+      const { error } = await authClient.signIn.social({
         provider: 'google',
         callbackURL: '/dashboard',
       })
-    } catch (error) {
-      console.error('Google sign-in error:', error)
+      if (error) setError(error.message ?? 'Google sign-in failed.')
+    } catch (err) {
+      console.error('Google sign-in error:', err)
+      setError('Google sign-in failed. Please try again.')
+    } finally {
       setLoading(false)
     }
   }
 
   return (
+    <>
+    {error && <p className="text-sm text-destructive">{error}</p>}
     <button
       onClick={handleGoogleSignIn}
       disabled={loading}
@@ -51,5 +60,6 @@ export default function GoogleSignIn() {
       )}
       Continue with Google
     </button>
+    </>
   )
 }

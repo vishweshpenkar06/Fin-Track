@@ -270,3 +270,33 @@ MIT — see [LICENSE](./LICENSE)
 - 🏗️ Architecture: [docs/adr/](./docs/adr/)
 - 🤝 Contributing: [CONTRIBUTING.md](./CONTRIBUTING.md)
 - 📝 Deployment: [DEPLOYMENT.md](./DEPLOYMENT.md) (if needed)
+
+## Money OS features
+
+Fin-Track now includes a privacy-first import and analysis pipeline:
+
+- **Bank import** — CSV statements from HDFC, ICICI, SBI, and Axis, plus text-based PDFs.
+  Column mapping, templates, and SHA-256 dedupe per user. No bank credentials are stored.
+- **Auto-categorization** — Indian merchant rules, user corrections saved as rules, and no required
+  external AI API.
+- **Recurring bills** — detected subscriptions/rent/insurance with due-soon alerts.
+- **Households** — shared budgets, split weights, and settlement summaries via invite link.
+- **Local-first mode** — Dexie/IndexedDB storage with a sync queue and last-write-wins conflicts.
+  Enable with `NEXT_PUBLIC_LOCAL_FIRST=true` or from the Privacy page.
+- **Encrypted backups** — AES-GCM with a passphrase derived via PBKDF2; the passphrase is never
+  stored.
+- **Insights** — deterministic numbers with evidence links; optional Gemini narration only when
+  `GEMINI_API_KEY` is set.
+- **Plans** — Free (2 accounts, 100 transactions/month) and Pro (unlimited, import, households,
+  backups). See `/billing`.
+
+### New setup steps
+
+```bash
+pnpm install
+pnpm db:migrate:money-os   # idempotent migration for the new tables/columns
+pnpm dev
+```
+
+See [docs/CHANGELOG-IMPROVE.md](./docs/CHANGELOG-IMPROVE.md) for phase-by-phase status and
+[docs/PILOT.md](./docs/PILOT.md) for the 20-user pilot plan.

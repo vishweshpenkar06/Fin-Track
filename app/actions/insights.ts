@@ -2,7 +2,7 @@
 
 import { db } from '@/lib/db'
 import { expense, budget } from '@/lib/db/schema'
-import { and, eq, gte, lt } from 'drizzle-orm'
+import { and, eq, gte, lte } from 'drizzle-orm'
 import { getUserId } from '@/lib/auth-utils'
 import { formatLocalDate } from '@/lib/date-utils'
 
@@ -43,7 +43,7 @@ export async function generateInsights(): Promise<Insight[]> {
       and(
         eq(expense.userId, userId),
         gte(expense.date, currentMonth.startDate),
-        lt(expense.date, currentMonth.endDate)
+        lte(expense.date, currentMonth.endDate)
       )
     )
 
@@ -55,7 +55,7 @@ export async function generateInsights(): Promise<Insight[]> {
       and(
         eq(expense.userId, userId),
         gte(expense.date, lastMonth.startDate),
-        lt(expense.date, lastMonth.endDate)
+        lte(expense.date, lastMonth.endDate)
       )
     )
 

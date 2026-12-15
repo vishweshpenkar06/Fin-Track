@@ -8,6 +8,7 @@ import { getExpenses } from '@/app/actions/expenses'
 import { getBudgets } from '@/app/actions/budgets'
 import { getIncome } from '@/app/actions/income'
 import { authClient } from '@/lib/auth-client'
+import { clearLocalData } from '@/lib/local/local-first'
 
 export default function SettingsPage() {
   const router = useRouter()
@@ -103,6 +104,9 @@ export default function SettingsPage() {
       setIsDeleting(true)
       setError('')
       
+      // Clear the local-first queue first, or pending offline changes would
+      // flush afterwards and resurrect the just-deleted data.
+      await clearLocalData()
       await deleteAllUserData()
       
       setShowDeleteConfirm(false)
@@ -121,6 +125,9 @@ export default function SettingsPage() {
 
   const handleLogout = async () => {
     try {
+      // Drop local-first data so the next user on this browser can't inherit
+      // (and flush into their account) this user's pending queue.
+      await clearLocalData()
       await authClient.signOut()
       router.push('/login')
     } catch (err) {
@@ -261,6 +268,9 @@ export default function SettingsPage() {
                   try {
                     await updateNotificationPreferences({ [key]: e.target.checked })
                   } catch (err) {
+                    // Roll back the optimistic toggle or it lies until reload.
+                    setNotificationPrefs(notificationPrefs)
+                    setError('Failed to save notification preference')
                     console.error('Failed to save notification preference:', err)
                   }
                 }}
