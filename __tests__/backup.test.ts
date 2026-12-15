@@ -19,11 +19,17 @@ const DATA: BackupData = {
     },
   ],
   budgets: [
-    { id: 'b1', category: 'Dining', limit: '5000.00', month: '2026-04', alerts: true },
+    {
+      id: 'b1', category: 'Dining', limit: '5000.00', month: '2026-04', alerts: true,
+      createdAt: '2026-04-01T00:00:00.000Z', updatedAt: '2026-04-01T00:00:00.000Z',
+    },
   ],
   income: [],
   goals: [
-    { id: 'g1', name: 'Emergency fund', targetAmount: '100000.00', currentAmount: '25000.00' },
+    {
+      id: 'g1', name: 'Emergency fund', targetAmount: '100000.00', currentAmount: '25000.00',
+      createdAt: '2026-04-01T00:00:00.000Z', updatedAt: '2026-04-01T00:00:00.000Z',
+    },
   ],
 }
 
@@ -61,6 +67,14 @@ describe('Encrypted backup', () => {
     await expect(encryptBackup(DATA, 'short')).rejects.toThrow(/8 characters/)
   })
 
+  it('rejects backups with missing timestamps (Sprint 04: no invented updatedAt)', () => {
+    const noTs = {
+      ...DATA,
+      expenses: DATA.expenses.map(({ createdAt: _c, updatedAt: _u, ...rest }) => rest),
+    }
+    expect(backupDataSchema.safeParse(noTs).success).toBe(false)
+  })
+
   it('validates backup shape on decrypt', async () => {
     const invalid = { ...DATA, expenses: [{ id: 'x' }] }
     expect(backupDataSchema.safeParse(invalid).success).toBe(false)
@@ -80,5 +94,16 @@ describe('Last-write-wins conflicts', () => {
     expect(resolveLastWriteWins(local, remote)).toBe(remote)
     expect(resolveLastWriteWins(remote, local)).toBe(remote)
     expect(resolveLastWriteWins(undefined, remote)).toBe(remote)
+  })
+})
+
+describe('Tombstone rule (Sprint 04)', () => {
+  it('blocks stale offline upserts older than the delete', async () => {
+    const { isBlockedByTombstone } = await import('@/lib/local/conflict')
+    expect(isBlockedByTombstone(900, 1000)).toBe(true)
+    expect(isBlockedByTombstone(1000, 1000)).toBe(true)
+    expect(isBlockedByTombstone(1001, 1000)).toBe(false)
+    expect(isBlockedByTombstone(1, null)).toBe(false)
+    expect(isBlockedByTombstone(1, undefined)).toBe(false)
   })
 })

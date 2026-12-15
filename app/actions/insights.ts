@@ -2,7 +2,7 @@
 
 import { db } from '@/lib/db'
 import { expense, budget } from '@/lib/db/schema'
-import { and, eq, gte, lte } from 'drizzle-orm'
+import { and, eq, gte, lte, isNull } from 'drizzle-orm'
 import { getUserId } from '@/lib/auth-utils'
 import { formatLocalDate } from '@/lib/date-utils'
 
@@ -42,6 +42,7 @@ export async function generateInsights(): Promise<Insight[]> {
     .where(
       and(
         eq(expense.userId, userId),
+        isNull(expense.deletedAt),
         gte(expense.date, currentMonth.startDate),
         lte(expense.date, currentMonth.endDate)
       )
@@ -54,6 +55,7 @@ export async function generateInsights(): Promise<Insight[]> {
     .where(
       and(
         eq(expense.userId, userId),
+        isNull(expense.deletedAt),
         gte(expense.date, lastMonth.startDate),
         lte(expense.date, lastMonth.endDate)
       )
@@ -95,7 +97,7 @@ export async function generateInsights(): Promise<Insight[]> {
   const budgets = await db
     .select()
     .from(budget)
-    .where(eq(budget.userId, userId))
+    .where(and(eq(budget.userId, userId), isNull(budget.deletedAt)))
 
   const budgetedCategories = new Set(budgets.map((b) => b.category))
 

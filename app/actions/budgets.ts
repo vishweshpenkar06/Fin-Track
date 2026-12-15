@@ -3,7 +3,7 @@
 import { z } from 'zod'
 import { db } from '@/lib/db'
 import { budget, expense } from '@/lib/db/schema'
-import { and, eq, desc, gte, lte, sql } from 'drizzle-orm'
+import { and, eq, desc, gte, lte, sql, isNull } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
 import { endOfMonth, parseISO } from 'date-fns'
 import { CATEGORIES } from '@/lib/categories'
@@ -28,7 +28,7 @@ const updateBudgetSchema = z.object({
 export async function getBudgets(month?: string) {
   const userId = await getUserId()
 
-  const budgetConditions = [eq(budget.userId, userId)]
+  const budgetConditions = [eq(budget.userId, userId), isNull(budget.deletedAt)]
   if (month) {
     budgetConditions.push(eq(budget.month, month))
   }
@@ -58,6 +58,7 @@ export async function getBudgets(month?: string) {
     .where(
       and(
         eq(expense.userId, userId),
+        isNull(expense.deletedAt),
         gte(expense.date, rangeStart),
         lte(expense.date, rangeEnd)
       )
@@ -153,7 +154,11 @@ export async function updateBudget(
 export async function deleteBudget(id: string) {
   const userId = await getUserId()
 
-  await db.delete(budget).where(and(eq(budget.id, id), eq(budget.userId, userId)))
+  const now = new Date()
+  await db
+    .update(budget)
+    .set({ deletedAt: now, updatedAt: now })
+    .where(and(eq(budget.id, id), eq(budget.userId, userId), isNull(budget.deletedAt)))
 
   revalidatePath('/budgets')
   revalidatePath('/dashboard')

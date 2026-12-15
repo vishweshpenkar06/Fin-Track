@@ -33,13 +33,13 @@ Progress: update the count line after each sprint checkpoint.
 - [x] **Checkpoint: 03-import-correctness** — Sprint 03
 
 ## 04-sync-backup-correctness
-- [ ] Task 4.1 — Tombstone enforcement in local-sync (B10)
-- [ ] Task 4.2 — Atomic local write + enqueue (B11)
-- [ ] Task 4.3 — Skipped-item visibility (no silent wedges)
-- [ ] Task 4.4 — Backup restore: LWW + transactional (B12)
-- [ ] Task 4.5 — Export/backup completeness (B13)
-- [ ] Task 4.6 — Atomic, ownership-safe delete-all (B14)
-- [ ] **Checkpoint: 04-sync-backup-correctness** — Sprint 04
+- [x] Task 4.1 — Tombstone enforcement in local-sync (B10)
+- [x] Task 4.2 — Atomic local write + enqueue (B11)
+- [x] Task 4.3 — Skipped-item visibility (no silent wedges)
+- [x] Task 4.4 — Backup restore: LWW + transactional (B12)
+- [x] Task 4.5 — Export/backup completeness (B13)
+- [x] Task 4.6 — Atomic, ownership-safe delete-all (B14)
+- [x] **Checkpoint: 04-sync-backup-correctness** — Sprint 04
 
 ## 05-billing-integrity
 - [ ] Task 5.1 — Race-proof transaction/account limits (B15)

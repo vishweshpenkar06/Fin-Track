@@ -1,11 +1,11 @@
 'use server'
 
-import { inArray } from 'drizzle-orm'
+import { inArray, isNull } from 'drizzle-orm'
 import { eq } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
 import { db } from '@/lib/db'
 import { and } from 'drizzle-orm'
-import { budget, expense, goal, householdMember, income } from '@/lib/db/schema'
+import { budget, categoryRule, expense, goal, householdMember, income, user } from '@/lib/db/schema'
 import { getUserId } from '@/lib/auth-utils'
 import { getUsageSummary } from '@/lib/billing/usage'
 import { limitsFor } from '@/lib/billing/limits'
@@ -31,11 +31,17 @@ export async function getBackupData(): Promise<BackupData> {
   const userId = await getUserId()
   await assertBackupAllowed(userId)
 
-  const [expenses, budgets, incomes, goals] = await Promise.all([
-    db.select().from(expense).where(eq(expense.userId, userId)),
-    db.select().from(budget).where(eq(budget.userId, userId)),
+  const [expenses, budgets, incomes, goals, rules, currentUser] = await Promise.all([
+    db.select().from(expense).where(and(eq(expense.userId, userId), isNull(expense.deletedAt))),
+    db.select().from(budget).where(and(eq(budget.userId, userId), isNull(budget.deletedAt))),
     db.select().from(income).where(eq(income.userId, userId)),
     db.select().from(goal).where(eq(goal.userId, userId)),
+    db.select().from(categoryRule).where(eq(categoryRule.userId, userId)),
+    db
+      .select({ currency: user.currency, notificationPreferences: user.notificationPreferences })
+      .from(user)
+      .where(eq(user.id, userId))
+      .limit(1),
   ])
 
   return {
@@ -82,13 +88,19 @@ export async function getBackupData(): Promise<BackupData> {
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     })),
+    rules: rules.map((row) => ({ merchantPattern: row.merchantPattern, category: row.category })),
+    prefs: {
+      currency: currentUser[0]?.currency ?? null,
+      notificationPreferences:
+        (currentUser[0]?.notificationPreferences as Record<string, unknown> | null) ?? null,
+    },
   }
 }
 
-function parseDate(value: string | undefined): Date {
-  if (!value) return new Date()
+function parseDate(value: string): Date {
   const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? new Date() : date
+  if (Number.isNaN(date.getTime())) throw new Error(`Invalid backup timestamp: ${value}`)
+  return date
 }
 
 export async function restoreBackup(raw: unknown) {
@@ -115,28 +127,33 @@ export async function restoreBackup(raw: unknown) {
   const goalIds = data.goals.map((row) => row.id)
 
   const [existingExpenses, existingBudgets, existingIncome, existingGoals] = await Promise.all([
-    expenseIds.length ? db.select({ id: expense.id, userId: expense.userId }).from(expense).where(inArray(expense.id, expenseIds)) : [],
-    budgetIds.length ? db.select({ id: budget.id, userId: budget.userId }).from(budget).where(inArray(budget.id, budgetIds)) : [],
-    incomeIds.length ? db.select({ id: income.id, userId: income.userId }).from(income).where(inArray(income.id, incomeIds)) : [],
-    goalIds.length ? db.select({ id: goal.id, userId: goal.userId }).from(goal).where(inArray(goal.id, goalIds)) : [],
+    expenseIds.length ? db.select({ id: expense.id, userId: expense.userId, updatedAt: expense.updatedAt }).from(expense).where(inArray(expense.id, expenseIds)) : [],
+    budgetIds.length ? db.select({ id: budget.id, userId: budget.userId, updatedAt: budget.updatedAt }).from(budget).where(inArray(budget.id, budgetIds)) : [],
+    incomeIds.length ? db.select({ id: income.id, userId: income.userId, updatedAt: income.updatedAt }).from(income).where(inArray(income.id, incomeIds)) : [],
+    goalIds.length ? db.select({ id: goal.id, userId: goal.userId, updatedAt: goal.updatedAt }).from(goal).where(inArray(goal.id, goalIds)) : [],
   ])
 
+  type ExistingRow = { userId: string; updatedAt: Date }
   const maps = {
-    expense: new Map(existingExpenses.map((row) => [row.id, row.userId])),
-    budget: new Map(existingBudgets.map((row) => [row.id, row.userId])),
-    income: new Map(existingIncome.map((row) => [row.id, row.userId])),
-    goal: new Map(existingGoals.map((row) => [row.id, row.userId])),
+    expense: new Map<string, ExistingRow>(existingExpenses.map((row) => [row.id, row])),
+    budget: new Map<string, ExistingRow>(existingBudgets.map((row) => [row.id, row])),
+    income: new Map<string, ExistingRow>(existingIncome.map((row) => [row.id, row])),
+    goal: new Map<string, ExistingRow>(existingGoals.map((row) => [row.id, row])),
   }
 
   const resolveId = (
     id: string,
-    map: Map<string, string>
-  ): { id: string; owned: boolean } => {
-    const owner = map.get(id)
-    if (!owner) return { id, owned: false }
-    if (owner === userId) return { id, owned: true }
+    map: Map<string, ExistingRow>
+  ): { id: string; owned: boolean; existing?: ExistingRow } => {
+    const existing = map.get(id)
+    if (!existing) return { id, owned: false }
+    if (existing.userId === userId) return { id, owned: true, existing }
     return { id: crypto.randomUUID(), owned: false }
   }
+
+  // Sprint 04 Task 4.4: never overwrite a server copy newer than the backup.
+  const isStale = (existing: ExistingRow | undefined, backupUpdatedAt: string): boolean =>
+    existing !== undefined && existing.updatedAt.getTime() > parseDate(backupUpdatedAt).getTime()
 
   // Only re-link household assignments the restoring user still belongs to.
   const householdIds = [
@@ -157,108 +174,157 @@ export async function restoreBackup(raw: unknown) {
     : []
   const memberHouseholdIds = new Set(memberships.map((row) => row.householdId))
 
-  const expenseInserts: Array<typeof expense.$inferInsert> = []
-  const budgetInserts: Array<typeof budget.$inferInsert> = []
-  const incomeInserts: Array<typeof income.$inferInsert> = []
-  const goalInserts: Array<typeof goal.$inferInsert> = []
+  const result2 = { ...result, skippedNewer: 0 }
 
-  for (const row of data.expenses) {
-    const resolved = resolveId(row.id, maps.expense)
-    const values = {
-      amount: row.amount,
-      category: row.category,
-      description: row.description ?? null,
-      date: row.date,
-      paymentMethod: row.paymentMethod ?? 'cash',
-      importHash: row.importHash ?? null,
-      householdId:
-        row.householdId && memberHouseholdIds.has(row.householdId) ? row.householdId : null,
-      createdAt: parseDate(row.createdAt),
-      updatedAt: parseDate(row.updatedAt),
+  // Sprint 04 Task 4.4: the whole restore is one transaction — a failure
+  // mid-restore rolls back everything instead of leaving a half-restored DB.
+  await db.transaction(async (tx) => {
+    const expenseInserts: Array<typeof expense.$inferInsert> = []
+    const budgetInserts: Array<typeof budget.$inferInsert> = []
+    const incomeInserts: Array<typeof income.$inferInsert> = []
+    const goalInserts: Array<typeof goal.$inferInsert> = []
+
+    for (const row of data.expenses) {
+      const resolved = resolveId(row.id, maps.expense)
+      if (resolved.owned && isStale(resolved.existing, row.updatedAt)) {
+        result2.skippedNewer++
+        continue
+      }
+      const values = {
+        amount: row.amount,
+        category: row.category,
+        description: row.description ?? null,
+        date: row.date,
+        paymentMethod: row.paymentMethod ?? 'cash',
+        importHash: row.importHash ?? null,
+        householdId:
+          row.householdId && memberHouseholdIds.has(row.householdId) ? row.householdId : null,
+        deletedAt: null,
+        createdAt: parseDate(row.createdAt),
+        updatedAt: parseDate(row.updatedAt),
+      }
+      if (resolved.owned) {
+        await tx.update(expense).set(values).where(eq(expense.id, resolved.id))
+      } else {
+        expenseInserts.push({ id: resolved.id, userId, ...values })
+      }
+      result2.expenses++
     }
 
-    if (resolved.owned) {
-      await db.update(expense).set(values).where(eq(expense.id, resolved.id))
-    } else {
-      expenseInserts.push({ id: resolved.id, userId, ...values })
-    }
-    result.expenses++
-  }
-
-  for (const row of data.budgets) {
-    const resolved = resolveId(row.id, maps.budget)
-    const values = {
-      category: row.category,
-      limit: row.limit,
-      month: row.month,
-      alerts: row.alerts ?? true,
-      createdAt: parseDate(row.createdAt),
-      updatedAt: parseDate(row.updatedAt),
-    }
-
-    if (resolved.owned) {
-      await db.update(budget).set(values).where(eq(budget.id, resolved.id))
-    } else {
-      budgetInserts.push({ id: resolved.id, userId, spent: '0', ...values })
-    }
-    result.budgets++
-  }
-
-  for (const row of data.income) {
-    const resolved = resolveId(row.id, maps.income)
-    const values = {
-      amount: row.amount,
-      importHash: row.importHash ?? null,
-      source: row.source,
-      date: row.date,
-      description: row.description ?? null,
-      createdAt: parseDate(row.createdAt),
-      updatedAt: parseDate(row.updatedAt),
+    for (const row of data.budgets) {
+      const resolved = resolveId(row.id, maps.budget)
+      if (resolved.owned && isStale(resolved.existing, row.updatedAt)) {
+        result2.skippedNewer++
+        continue
+      }
+      const values = {
+        category: row.category,
+        limit: row.limit,
+        month: row.month,
+        alerts: row.alerts ?? true,
+        deletedAt: null,
+        createdAt: parseDate(row.createdAt),
+        updatedAt: parseDate(row.updatedAt),
+      }
+      if (resolved.owned) {
+        await tx.update(budget).set(values).where(eq(budget.id, resolved.id))
+      } else {
+        budgetInserts.push({ id: resolved.id, userId, spent: '0', ...values })
+      }
+      result2.budgets++
     }
 
-    if (resolved.owned) {
-      await db.update(income).set(values).where(eq(income.id, resolved.id))
-    } else {
-      incomeInserts.push({ id: resolved.id, userId, ...values })
+    for (const row of data.income) {
+      const resolved = resolveId(row.id, maps.income)
+      if (resolved.owned && isStale(resolved.existing, row.updatedAt)) {
+        result2.skippedNewer++
+        continue
+      }
+      const values = {
+        amount: row.amount,
+        importHash: row.importHash ?? null,
+        source: row.source,
+        date: row.date,
+        description: row.description ?? null,
+        createdAt: parseDate(row.createdAt),
+        updatedAt: parseDate(row.updatedAt),
+      }
+      if (resolved.owned) {
+        await tx.update(income).set(values).where(eq(income.id, resolved.id))
+      } else {
+        incomeInserts.push({ id: resolved.id, userId, ...values })
+      }
+      result2.income++
     }
-    result.income++
-  }
 
-  for (const row of data.goals) {
-    const resolved = resolveId(row.id, maps.goal)
-    const values = {
-      name: row.name,
-      targetAmount: row.targetAmount,
-      currentAmount: row.currentAmount ?? '0',
-      deadline: row.deadline ?? null,
-      category: row.category ?? null,
-      createdAt: parseDate(row.createdAt),
-      updatedAt: parseDate(row.updatedAt),
+    for (const row of data.goals) {
+      const resolved = resolveId(row.id, maps.goal)
+      if (resolved.owned && isStale(resolved.existing, row.updatedAt)) {
+        result2.skippedNewer++
+        continue
+      }
+      const values = {
+        name: row.name,
+        targetAmount: row.targetAmount,
+        currentAmount: row.currentAmount ?? '0',
+        deadline: row.deadline ?? null,
+        category: row.category ?? null,
+        createdAt: parseDate(row.createdAt),
+        updatedAt: parseDate(row.updatedAt),
+      }
+      if (resolved.owned) {
+        await tx.update(goal).set(values).where(eq(goal.id, resolved.id))
+      } else {
+        goalInserts.push({ id: resolved.id, userId, ...values })
+      }
+      result2.goals++
     }
 
-    if (resolved.owned) {
-      await db.update(goal).set(values).where(eq(goal.id, resolved.id))
-    } else {
-      goalInserts.push({ id: resolved.id, userId, ...values })
+    for (let index = 0; index < expenseInserts.length; index += CHUNK) {
+      await tx.insert(expense).values(expenseInserts.slice(index, index + CHUNK))
     }
-    result.goals++
-  }
+    for (let index = 0; index < budgetInserts.length; index += CHUNK) {
+      await tx.insert(budget).values(budgetInserts.slice(index, index + CHUNK))
+    }
+    for (let index = 0; index < incomeInserts.length; index += CHUNK) {
+      await tx.insert(income).values(incomeInserts.slice(index, index + CHUNK))
+    }
+    for (let index = 0; index < goalInserts.length; index += CHUNK) {
+      await tx.insert(goal).values(goalInserts.slice(index, index + CHUNK))
+    }
 
-  const batches: Array<Promise<unknown>> = []
-  for (let index = 0; index < expenseInserts.length; index += CHUNK) {
-    batches.push(db.insert(expense).values(expenseInserts.slice(index, index + CHUNK)))
-  }
-  for (let index = 0; index < budgetInserts.length; index += CHUNK) {
-    batches.push(db.insert(budget).values(budgetInserts.slice(index, index + CHUNK)))
-  }
-  for (let index = 0; index < incomeInserts.length; index += CHUNK) {
-    batches.push(db.insert(income).values(incomeInserts.slice(index, index + CHUNK)))
-  }
-  for (let index = 0; index < goalInserts.length; index += CHUNK) {
-    batches.push(db.insert(goal).values(goalInserts.slice(index, index + CHUNK)))
-  }
+    // Sprint 04 Task 4.5: learned category rules + preferences ride along.
+    if (data.rules) {
+      for (const rule of data.rules) {
+        await tx
+          .insert(categoryRule)
+          .values({
+            id: crypto.randomUUID(),
+            userId,
+            merchantPattern: rule.merchantPattern,
+            category: rule.category,
+          })
+          .onConflictDoUpdate({
+            target: [categoryRule.userId, categoryRule.merchantPattern],
+            set: { category: rule.category, updatedAt: new Date() },
+          })
+      }
+    }
+    if (data.prefs && (data.prefs.currency || data.prefs.notificationPreferences)) {
+      await tx
+        .update(user)
+        .set({
+          ...(data.prefs.currency ? { currency: data.prefs.currency } : {}),
+          ...(data.prefs.notificationPreferences
+            ? { notificationPreferences: data.prefs.notificationPreferences }
+            : {}),
+          updatedAt: new Date(),
+        })
+        .where(eq(user.id, userId))
+    }
+  })
 
-  await Promise.all(batches)
+  Object.assign(result, result2)
 
   revalidatePath('/dashboard')
   revalidatePath('/expenses')
@@ -266,5 +332,5 @@ export async function restoreBackup(raw: unknown) {
   revalidatePath('/income')
   revalidatePath('/goals')
 
-  return { restored: total, ...result }
+  return { restored: total - result2.skippedNewer, ...result }
 }

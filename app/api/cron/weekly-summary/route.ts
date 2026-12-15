@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { user, expense, income, budget } from '@/lib/db/schema'
-import { eq, and, gte, lte, sql } from 'drizzle-orm'
+import { eq, and, gte, lte, sql, isNull } from 'drizzle-orm'
 import { sendWeeklySummary } from '@/lib/email'
 import { formatLocalDate, getCurrentMonth } from '@/lib/date-utils'
 import { startOfWeek, endOfWeek, subWeeks } from 'date-fns'
@@ -37,6 +37,7 @@ export async function GET(request: NextRequest) {
           db.select().from(expense).where(
             and(
               eq(expense.userId, u.id),
+              isNull(expense.deletedAt),
               gte(expense.date, prevWeekStart),
               lte(expense.date, prevWeekEnd)
             )
@@ -67,7 +68,7 @@ export async function GET(request: NextRequest) {
         const currentMonth = getCurrentMonth()
 
         const userBudgets = await db.select().from(budget).where(
-          and(eq(budget.userId, u.id), eq(budget.month, currentMonth))
+          and(eq(budget.userId, u.id), isNull(budget.deletedAt), eq(budget.month, currentMonth))
         )
 
         const budgetAlerts = userBudgets.map(b => {

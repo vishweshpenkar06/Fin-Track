@@ -3,10 +3,7 @@
 import { useState, useEffect } from 'react'
 import { Bell, Lock, Download, Trash2, LogOut, User, Loader2, AlertCircle } from 'lucide-react'
 import { useRouter } from 'next/navigation'
-import { getCurrentUser, deleteAllUserData, updateNotificationPreferences, updateUserName } from '@/app/actions/settings'
-import { getExpenses } from '@/app/actions/expenses'
-import { getBudgets } from '@/app/actions/budgets'
-import { getIncome } from '@/app/actions/income'
+import { getCurrentUser, deleteAllUserData, getFullExportData, updateNotificationPreferences, updateUserName } from '@/app/actions/settings'
 import { authClient } from '@/lib/auth-client'
 import { clearLocalData } from '@/lib/local/local-first'
 
@@ -72,18 +69,9 @@ export default function SettingsPage() {
 
   const handleExportData = async () => {
     try {
-      const [expenses, budgets, incomes] = await Promise.all([
-        getExpenses(),
-        getBudgets(),
-        getIncome(),
-      ])
-      const data = {
-        user,
-        expenses,
-        budgets,
-        incomes,
-        exportDate: new Date().toISOString(),
-      }
+      // Sprint 04 Task 4.5: complete export (goals, category rules, household
+      // memberships, prefs/currency) — the button copy now matches the payload.
+      const data = await getFullExportData()
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')

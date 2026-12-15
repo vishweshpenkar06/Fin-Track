@@ -3,7 +3,7 @@
 import { z } from 'zod'
 import { db } from '@/lib/db'
 import { expense } from '@/lib/db/schema'
-import { and, eq, desc, gte, lte } from 'drizzle-orm'
+import { and, eq, desc, gte, lte, isNull } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
 import { CATEGORIES } from '@/lib/categories'
 import { getUserId } from '@/lib/auth-utils'
@@ -36,7 +36,7 @@ const updateExpenseSchema = z.object({
 export async function getExpenses(filters?: { category?: string; startDate?: string; endDate?: string }) {
   const userId = await getUserId()
 
-  const conditions = [eq(expense.userId, userId)]
+  const conditions = [eq(expense.userId, userId), isNull(expense.deletedAt)]
 
   if (filters?.category) {
     conditions.push(eq(expense.category, filters.category))
@@ -147,7 +147,12 @@ export async function updateExpense(
 export async function deleteExpense(id: string) {
   const userId = await getUserId()
 
-  await db.delete(expense).where(and(eq(expense.id, id), eq(expense.userId, userId)))
+  // Soft delete (Sprint 04 tombstone): stale offline upserts must not resurrect it.
+  const now = new Date()
+  await db
+    .update(expense)
+    .set({ deletedAt: now, updatedAt: now })
+    .where(and(eq(expense.id, id), eq(expense.userId, userId), isNull(expense.deletedAt)))
 
   revalidatePath('/expenses')
   revalidatePath('/dashboard')
@@ -166,6 +171,7 @@ export async function getExpensesByCategory(month?: string) {
     .where(
       and(
         eq(expense.userId, userId),
+        isNull(expense.deletedAt),
         gte(expense.date, startDate),
         lte(expense.date, endDate)
       )

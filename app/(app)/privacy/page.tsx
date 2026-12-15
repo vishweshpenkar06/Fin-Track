@@ -18,6 +18,10 @@ import { getBackupData, restoreBackup } from '@/app/actions/backup'
 import { decryptBackup, encryptBackup, envelopeToJson } from '@/lib/crypto/backup'
 import {
   clearLocalData,
+  countDeadLetterItems,
+  discardDeadLetterItems,
+  flushLocalQueue,
+  getLastSyncStatus,
   isLocalFirstEnabled,
   setLocalFirstEnabled,
 } from '@/lib/local/local-first'
@@ -31,9 +35,13 @@ export default function PrivacyPage() {
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [syncMessage, setSyncMessage] = useState<string | null>(null)
+  const [deadLetters, setDeadLetters] = useState(0)
 
   useEffect(() => {
     setLocalEnabled(isLocalFirstEnabled())
+    setSyncMessage(getLastSyncStatus()?.message ?? null)
+    void countDeadLetterItems().then(setDeadLetters)
     setOnline(navigator.onLine)
     const handleOnline = () => setOnline(true)
     const handleOffline = () => setOnline(false)
@@ -199,6 +207,42 @@ export default function PrivacyPage() {
           >
             Clear device data
           </button>
+
+          {(syncMessage || deadLetters > 0) && (
+            <div className="space-y-2 rounded-lg border border-border p-3 text-sm">
+              {syncMessage && <p className="text-destructive">{syncMessage}</p>}
+              {deadLetters > 0 && (
+                <div className="flex flex-wrap items-center gap-3">
+                  <span>
+                    {deadLetters} change(s) could not sync and were set aside.
+                  </span>
+                  <button
+                    className="btn-secondary px-3 py-1 text-xs"
+                    onClick={() =>
+                      void discardDeadLetterItems().then((n) => {
+                        setDeadLetters(0)
+                        setMessage(`Discarded ${n} unsyncable change(s).`)
+                      })
+                    }
+                  >
+                    Discard them
+                  </button>
+                </div>
+              )}
+              <button
+                className="btn-secondary px-3 py-1 text-xs"
+                onClick={() =>
+                  void flushLocalQueue().then((r) => {
+                    setSyncMessage(getLastSyncStatus()?.message ?? null)
+                    void countDeadLetterItems().then(setDeadLetters)
+                    setMessage(`Sync retry: ${r.processed} applied, ${r.skipped} skipped.`)
+                  })
+                }
+              >
+                Retry sync now
+              </button>
+            </div>
+          )}
           <span className="text-xs text-muted self-center">
             Server data is untouched. Pending offline changes will be discarded.
           </span>

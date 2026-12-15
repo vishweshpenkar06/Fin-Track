@@ -2,7 +2,7 @@
 
 import { db } from '@/lib/db'
 import { expense, income } from '@/lib/db/schema'
-import { and, eq, gte, lte } from 'drizzle-orm'
+import { and, eq, gte, lte, isNull } from 'drizzle-orm'
 import { startOfMonth, endOfMonth, startOfYear, endOfYear } from 'date-fns'
 import { getUserId } from '@/lib/auth-utils'
 import { formatLocalDate } from '@/lib/date-utils'
@@ -43,6 +43,7 @@ export async function getSpendingByCategory(period: 'month' | 'year' = 'month'):
     .where(
       and(
         eq(expense.userId, userId),
+        isNull(expense.deletedAt),
         gte(expense.date, startDate),
         lte(expense.date, endDate)
       )
@@ -73,6 +74,7 @@ export async function getSpendingOverTime(period: 'month' | 'year' = 'month'): P
     .where(
       and(
         eq(expense.userId, userId),
+        isNull(expense.deletedAt),
         gte(expense.date, startDate),
         lte(expense.date, endDate)
       )
@@ -100,6 +102,7 @@ export async function getIncomeVsExpense(period: 'month' | 'year' = 'month'): Pr
     db.select().from(expense).where(
       and(
         eq(expense.userId, userId),
+        isNull(expense.deletedAt),
         gte(expense.date, startDate),
         lte(expense.date, endDate)
       )
@@ -138,6 +141,7 @@ export async function getCategoryBreakdown(period: 'month' | 'year' = 'month'): 
     .where(
       and(
         eq(expense.userId, userId),
+        isNull(expense.deletedAt),
         gte(expense.date, startDate),
         lte(expense.date, endDate)
       )

@@ -3,6 +3,9 @@ import { isoDate, isoMonth as month } from '@/lib/validation'
 
 const amount = z.string().regex(/^\d+(\.\d{1,4})?$/)
 const positiveAmount = amount.refine((v) => parseFloat(v) > 0, 'Amount must be positive')
+// Sprint 04: timestamps are REQUIRED and valid — restore must never invent
+// `now` for a missing updatedAt (that lets stale backups win LWW later).
+const ts = z.string().refine((v) => !Number.isNaN(Date.parse(v)), 'Invalid timestamp')
 // isoDate/isoMonth imported from lib/validation (real calendar checks)
 
 export const backupExpenseSchema = z.object({
@@ -16,8 +19,8 @@ export const backupExpenseSchema = z.object({
   // duplicate every expense) or household assignments.
   importHash: z.string().max(128).nullish(),
   householdId: z.string().max(100).nullish(),
-  createdAt: z.string().optional(),
-  updatedAt: z.string().optional(),
+  createdAt: ts,
+  updatedAt: ts,
 })
 
 export const backupBudgetSchema = z.object({
@@ -26,8 +29,8 @@ export const backupBudgetSchema = z.object({
   limit: positiveAmount,
   month,
   alerts: z.boolean().nullish(),
-  createdAt: z.string().optional(),
-  updatedAt: z.string().optional(),
+  createdAt: ts,
+  updatedAt: ts,
 })
 
 export const backupIncomeSchema = z.object({
@@ -37,8 +40,8 @@ export const backupIncomeSchema = z.object({
   source: z.string().min(1).max(100),
   date: isoDate,
   description: z.string().max(500).nullish(),
-  createdAt: z.string().optional(),
-  updatedAt: z.string().optional(),
+  createdAt: ts,
+  updatedAt: ts,
 })
 
 export const backupGoalSchema = z.object({
@@ -48,8 +51,13 @@ export const backupGoalSchema = z.object({
   currentAmount: amount.nullish(),
   deadline: isoDate.nullish(),
   category: z.string().max(50).nullish(),
-  createdAt: z.string().optional(),
-  updatedAt: z.string().optional(),
+  createdAt: ts,
+  updatedAt: ts,
+})
+
+export const backupRuleSchema = z.object({
+  merchantPattern: z.string().min(1).max(200),
+  category: z.string().min(1).max(50),
 })
 
 export const backupDataSchema = z.object({
@@ -59,6 +67,14 @@ export const backupDataSchema = z.object({
   budgets: z.array(backupBudgetSchema).max(5000),
   income: z.array(backupIncomeSchema).max(20000),
   goals: z.array(backupGoalSchema).max(1000),
+  // Sprint 04 Task 4.5: learned category rules + prefs (optional = old backups).
+  rules: z.array(backupRuleSchema).max(5000).optional(),
+  prefs: z
+    .object({
+      currency: z.string().max(10).nullish(),
+      notificationPreferences: z.record(z.string(), z.unknown()).nullish(),
+    })
+    .optional(),
 })
 
 export type BackupData = z.infer<typeof backupDataSchema>

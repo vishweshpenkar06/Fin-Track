@@ -150,11 +150,52 @@ export async function listLocalBudgets(month: string): Promise<Budget[]> {
     .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
 }
 
+export const DEAD_LETTER_THRESHOLD = 5
+
+export interface LastSyncStatus {
+  at: number
+  processed: number
+  skipped: number
+  deadLettered: number
+  message: string | null
+}
+
+let lastSyncStatus: LastSyncStatus | null = null
+
+export function getLastSyncStatus(): LastSyncStatus | null {
+  return lastSyncStatus
+}
+
+/**
+ * Enqueue inside the caller's transaction (Sprint 04 Task 4.2): record write
+ * and queue entry commit or roll back together, so a tab kill can no longer
+ * strand a local-only record. Coalesces: a newer upsert replaces queued
+ * upserts for the same record; a delete supersedes queued upserts.
+ * Must be called from within db.transaction('rw', ..., db.syncQueue, ...).
+ */
+async function enqueueInTx(
+  db: NonNullable<ReturnType<typeof getLocalDb>>,
+  item: Omit<SyncQueueItem, 'id'>
+): Promise<void> {
+  const sameRecord = db.syncQueue.where('recordId').equals(item.recordId)
+  if (item.operation === 'delete') {
+    await sameRecord.filter((q) => q.entity === item.entity && q.operation === 'upsert').delete()
+  } else {
+    await sameRecord
+      .filter((q) => q.entity === item.entity && q.operation === 'upsert' && !q.deadLetter)
+      .delete()
+  }
+  await db.syncQueue.add({ ...item, attempts: 0 })
+}
+
 async function enqueue(item: Omit<SyncQueueItem, 'id'>): Promise<void> {
   const db = getLocalDb()
   if (!db) throw new Error('Local database is unavailable')
-  await db.syncQueue.add(item)
+  await db.transaction('rw', db.syncQueue, async () => {
+    await enqueueInTx(db, item)
+  })
 }
+void enqueue
 
 export async function saveLocalExpense(input: {
   id?: string
@@ -182,20 +223,22 @@ export async function saveLocalExpense(input: {
     updatedAt: now,
   }
 
-  await db.expenses.put(record)
-  await enqueue({
-    entity: 'expense',
-    operation: 'upsert',
-    recordId: id,
-    payload: {
-      id,
-      amount: record.amount,
-      category: record.category,
-      description: record.description,
-      date: record.date,
-      paymentMethod: record.paymentMethod,
-    },
-    updatedAt: now,
+  await db.transaction('rw', db.expenses, db.syncQueue, async () => {
+    await db.expenses.put(record)
+    await enqueueInTx(db, {
+      entity: 'expense',
+      operation: 'upsert',
+      recordId: id,
+      payload: {
+        id,
+        amount: record.amount,
+        category: record.category,
+        description: record.description,
+        date: record.date,
+        paymentMethod: record.paymentMethod,
+      },
+      updatedAt: now,
+    })
   })
 
   return id
@@ -205,13 +248,15 @@ export async function deleteLocalExpense(id: string): Promise<void> {
   const db = getLocalDb()
   if (!db) throw new Error('Local database is unavailable')
 
-  await db.expenses.delete(id)
-  await enqueue({
-    entity: 'expense',
-    operation: 'delete',
-    recordId: id,
-    payload: { id },
-    updatedAt: Date.now(),
+  await db.transaction('rw', db.expenses, db.syncQueue, async () => {
+    await db.expenses.delete(id)
+    await enqueueInTx(db, {
+      entity: 'expense',
+      operation: 'delete',
+      recordId: id,
+      payload: { id },
+      updatedAt: Date.now(),
+    })
   })
 }
 
@@ -239,19 +284,21 @@ export async function saveLocalBudget(input: {
     updatedAt: now,
   }
 
-  await db.budgets.put(record)
-  await enqueue({
-    entity: 'budget',
-    operation: 'upsert',
-    recordId: id,
-    payload: {
-      id,
-      category: record.category,
-      limit: record.limit,
-      month: record.month,
-      alerts: record.alerts,
-    },
-    updatedAt: now,
+  await db.transaction('rw', db.budgets, db.syncQueue, async () => {
+    await db.budgets.put(record)
+    await enqueueInTx(db, {
+      entity: 'budget',
+      operation: 'upsert',
+      recordId: id,
+      payload: {
+        id,
+        category: record.category,
+        limit: record.limit,
+        month: record.month,
+        alerts: record.alerts,
+      },
+      updatedAt: now,
+    })
   })
 
   return id
@@ -261,32 +308,42 @@ export async function deleteLocalBudget(id: string): Promise<void> {
   const db = getLocalDb()
   if (!db) throw new Error('Local database is unavailable')
 
-  await db.budgets.delete(id)
-  await enqueue({
-    entity: 'budget',
-    operation: 'delete',
-    recordId: id,
-    payload: { id },
-    updatedAt: Date.now(),
+  await db.transaction('rw', db.budgets, db.syncQueue, async () => {
+    await db.budgets.delete(id)
+    await enqueueInTx(db, {
+      entity: 'budget',
+      operation: 'delete',
+      recordId: id,
+      payload: { id },
+      updatedAt: Date.now(),
+    })
   })
 }
 
-export async function flushLocalQueue(): Promise<{ processed: number; skipped: number }> {
+export async function flushLocalQueue(): Promise<{
+  processed: number
+  skipped: number
+  deadLettered: number
+}> {
   const db = getLocalDb()
+  const done = { processed: 0, skipped: 0, deadLettered: 0 }
   if (!db || typeof navigator === 'undefined' || !navigator.onLine) {
-    return { processed: 0, skipped: 0 }
+    return done
   }
 
-  const items = await db.syncQueue.orderBy('updatedAt').toArray()
-  if (items.length === 0) return { processed: 0, skipped: 0 }
+  const all = await db.syncQueue.orderBy('updatedAt').toArray()
+  const items = all.filter((item) => !item.deadLetter)
+  if (items.length === 0) {
+    lastSyncStatus = { at: Date.now(), ...done, message: null }
+    return done
+  }
 
-  let processed = 0
-  let skipped = 0
+  let firstReason: string | null = null
   try {
     // Chunk to the server's 500-item batch cap — one oversized call would
     // fail wholesale on every retry and wedge the queue forever. Only
     // delete entries the server reports as applied; skipped entries stay
-    // queued for the next flush instead of vanishing silently.
+    // queued with an incremented attempt counter (Sprint 04 Task 4.3).
     for (let i = 0; i < items.length; i += 500) {
       const batch = items.slice(i, i + 500)
       const result = await pushLocalMutations(
@@ -299,19 +356,70 @@ export async function flushLocalQueue(): Promise<{ processed: number; skipped: n
         }))
       )
 
-      const appliedIds = batch
-        .filter((_, index) => result.results?.[index])
-        .map((item) => item.id!)
-        .filter(Boolean)
-      await db.syncQueue.bulkDelete(appliedIds)
-      processed += appliedIds.length
-      skipped += result.skipped
+      const appliedIds: number[] = []
+      const retryUpdates: Array<{ id: number; attempts: number; deadLetter: boolean }> = []
+      batch.forEach((item, index) => {
+        if (result.results?.[index]) {
+          appliedIds.push(item.id!)
+        } else {
+          if (!firstReason && result.reasons?.[index]) firstReason = result.reasons[index]
+          const attempts = (item.attempts ?? 0) + 1
+          retryUpdates.push({
+            id: item.id!,
+            attempts,
+            deadLetter: attempts >= DEAD_LETTER_THRESHOLD,
+          })
+        }
+      })
+      if (appliedIds.length > 0) await db.syncQueue.bulkDelete(appliedIds)
+      for (const update of retryUpdates) {
+        if (update.deadLetter) done.deadLettered++
+        await db.syncQueue.update(update.id, {
+          attempts: update.attempts,
+          deadLetter: update.deadLetter,
+        })
+      }
+      done.processed += appliedIds.length
+      done.skipped += batch.length - appliedIds.length
     }
-    return { processed, skipped }
+    lastSyncStatus = {
+      at: Date.now(),
+      ...done,
+      message:
+        done.deadLettered > 0
+          ? `${done.deadLettered} change(s) could not sync and were set aside — review in Privacy.`
+          : done.skipped > 0
+            ? (firstReason ?? 'Some changes could not sync yet.')
+            : null,
+    }
+    return done
   } catch (error) {
     console.error('Local sync failed:', error)
-    return { processed, skipped: items.length - processed }
+    const result = { processed: done.processed, skipped: items.length - done.processed, deadLettered: done.deadLettered }
+    lastSyncStatus = {
+      at: Date.now(),
+      ...result,
+      message: error instanceof Error ? error.message : 'Sync failed',
+    }
+    return result
   }
+}
+
+export async function countDeadLetterItems(): Promise<number> {
+  const db = getLocalDb()
+  if (!db) return 0
+  const items = await db.syncQueue.toArray()
+  return items.filter((item) => item.deadLetter).length
+}
+
+/** Discard dead-lettered (permanently failing) queue entries after user review. */
+export async function discardDeadLetterItems(): Promise<number> {
+  const db = getLocalDb()
+  if (!db) return 0
+  const items = await db.syncQueue.toArray()
+  const dead = items.filter((item) => item.deadLetter)
+  if (dead.length > 0) await db.syncQueue.bulkDelete(dead.map((i) => i.id!).filter(Boolean))
+  return dead.length
 }
 
 export async function clearLocalData(): Promise<void> {

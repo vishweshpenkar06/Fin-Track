@@ -1,4 +1,4 @@
-import { and, eq, gte, inArray, lte } from 'drizzle-orm'
+import { and, eq, gte, inArray, lte, isNull } from 'drizzle-orm'
 import { subYears } from 'date-fns'
 import { db } from '@/lib/db'
 import { expense, recurringSeries } from '@/lib/db/schema'
@@ -31,7 +31,7 @@ export async function syncRecurringSeriesForUser(userId: string): Promise<Detect
       category: expense.category,
     })
     .from(expense)
-    .where(and(eq(expense.userId, userId), gte(expense.date, since)))
+    .where(and(eq(expense.userId, userId), isNull(expense.deletedAt), gte(expense.date, since)))
 
   const transactions = rows.map((row) => ({
     id: row.id,

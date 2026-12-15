@@ -1,7 +1,7 @@
 'use server'
 
 import { z } from 'zod'
-import { and, desc, eq, gte, lte, sql } from 'drizzle-orm'
+import { and, desc, eq, gte, lte, sql, isNull } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
 import { endOfMonth, parseISO } from 'date-fns'
 import { db } from '@/lib/db'
@@ -191,6 +191,7 @@ export async function getHouseholdDetails(
       .where(
         and(
           eq(expense.householdId, householdId),
+          isNull(expense.deletedAt),
           gte(expense.date, monthStart),
           lte(expense.date, monthEnd)
         )
@@ -209,6 +210,7 @@ export async function getHouseholdDetails(
       .where(
         and(
           eq(expense.householdId, householdId),
+          isNull(expense.deletedAt),
           gte(expense.date, monthStart),
           lte(expense.date, monthEnd)
         )

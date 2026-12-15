@@ -2,7 +2,7 @@
 
 import { db } from '@/lib/db'
 import { budget, expense, income } from '@/lib/db/schema'
-import { and, eq, gte } from 'drizzle-orm'
+import { and, eq, gte, isNull } from 'drizzle-orm'
 import { subMonths } from 'date-fns'
 import { getUserId } from '@/lib/auth-utils'
 import { formatLocalDate } from '@/lib/date-utils'
@@ -29,12 +29,12 @@ export async function getAIInsights(): Promise<AIInsight[]> {
         category: expense.category,
       })
       .from(expense)
-      .where(and(eq(expense.userId, userId), gte(expense.date, sixMonthsAgo))),
+      .where(and(eq(expense.userId, userId), isNull(expense.deletedAt), gte(expense.date, sixMonthsAgo))),
     db
       .select({ date: income.date, amount: income.amount })
       .from(income)
       .where(and(eq(income.userId, userId), gte(income.date, sixMonthsAgo))),
-    db.select().from(budget).where(eq(budget.userId, userId)),
+    db.select().from(budget).where(and(eq(budget.userId, userId), isNull(budget.deletedAt))),
     getActiveRecurringSeries(userId),
   ])
 

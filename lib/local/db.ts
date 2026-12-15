@@ -55,6 +55,10 @@ export interface SyncQueueItem {
   recordId: string
   payload: Record<string, unknown>
   updatedAt: number
+  /** Failed flush attempts (Sprint 04); dead-lettered at the threshold. */
+  attempts?: number
+  /** True once attempts hit the threshold: excluded from flush until user discards. */
+  deadLetter?: boolean
 }
 
 class FinTrackDatabase extends Dexie {

@@ -1,6 +1,6 @@
 import { db } from '@/lib/db'
 import { expense, householdMember, income, user } from '@/lib/db/schema'
-import { and, eq, gte, sql } from 'drizzle-orm'
+import { and, eq, gte, sql, isNull } from 'drizzle-orm'
 import { startOfMonth } from 'date-fns'
 import {
   checkAccountLimit,
@@ -25,7 +25,7 @@ export async function getMonthlyTransactionCount(userId: string): Promise<number
     db
       .select({ total: sql<number>`count(*)::int` })
       .from(expense)
-      .where(and(eq(expense.userId, userId), gte(expense.createdAt, monthStart))),
+      .where(and(eq(expense.userId, userId), isNull(expense.deletedAt), gte(expense.createdAt, monthStart))),
     db
       .select({ total: sql<number>`count(*)::int` })
       .from(income)
@@ -39,7 +39,7 @@ export async function getUsedAccounts(userId: string): Promise<string[]> {
   const rows = await db
     .selectDistinct({ method: expense.paymentMethod })
     .from(expense)
-    .where(eq(expense.userId, userId))
+    .where(and(eq(expense.userId, userId), isNull(expense.deletedAt)))
 
   return rows
     .map((row) => row.method)

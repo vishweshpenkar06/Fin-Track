@@ -13,7 +13,7 @@ import {
   household,
   householdMember,
 } from '@/lib/db/schema'
-import { eq, inArray } from 'drizzle-orm'
+import { and, eq, inArray } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
 import { getUserId } from '@/lib/auth-utils'
 
@@ -55,30 +55,38 @@ export async function deleteAllUserData() {
   const userId = await getUserId()
 
   try {
-    const ownedHouseholds = await db
-      .select({ id: household.id })
-      .from(household)
-      .where(eq(household.ownerId, userId))
-    const ownedHouseholdIds = ownedHouseholds.map((row) => row.id)
+    // Sprint 04 Task 4.6: one transaction — a mid-sequence failure must not
+    // leave a half-deleted account. Only the CALLER's own expenses get their
+    // householdId nulled; other members' rows are untouched (deleting the
+    // owned household itself SET NULLs them via the Sprint 01 FK).
+    await db.transaction(async (tx) => {
+      const ownedHouseholds = await tx
+        .select({ id: household.id })
+        .from(household)
+        .where(eq(household.ownerId, userId))
+      const ownedHouseholdIds = ownedHouseholds.map((row) => row.id)
 
-    if (ownedHouseholdIds.length > 0) {
-      await db
-        .update(expense)
-        .set({ householdId: null })
-        .where(inArray(expense.householdId, ownedHouseholdIds))
-    }
+      if (ownedHouseholdIds.length > 0) {
+        await tx
+          .update(expense)
+          .set({ householdId: null })
+          .where(
+            and(eq(expense.userId, userId), inArray(expense.householdId, ownedHouseholdIds))
+          )
+      }
 
-    await db.delete(householdMember).where(eq(householdMember.userId, userId))
-    if (ownedHouseholdIds.length > 0) {
-      await db.delete(household).where(inArray(household.id, ownedHouseholdIds))
-    }
+      await tx.delete(householdMember).where(eq(householdMember.userId, userId))
+      if (ownedHouseholdIds.length > 0) {
+        await tx.delete(household).where(inArray(household.id, ownedHouseholdIds))
+      }
 
-    await db.delete(expense).where(eq(expense.userId, userId))
-    await db.delete(budget).where(eq(budget.userId, userId))
-    await db.delete(income).where(eq(income.userId, userId))
-    await db.delete(goal).where(eq(goal.userId, userId))
-    await db.delete(categoryRule).where(eq(categoryRule.userId, userId))
-    await db.delete(recurringSeries).where(eq(recurringSeries.userId, userId))
+      await tx.delete(expense).where(eq(expense.userId, userId))
+      await tx.delete(budget).where(eq(budget.userId, userId))
+      await tx.delete(income).where(eq(income.userId, userId))
+      await tx.delete(goal).where(eq(goal.userId, userId))
+      await tx.delete(categoryRule).where(eq(categoryRule.userId, userId))
+      await tx.delete(recurringSeries).where(eq(recurringSeries.userId, userId))
+    })
 
     revalidatePath('/dashboard')
     revalidatePath('/expenses')
@@ -91,6 +99,33 @@ export async function deleteAllUserData() {
   } catch (error) {
     console.error('Failed to delete user data:', error)
     throw error
+  }
+}
+
+export async function getFullExportData() {
+  const userId = await getUserId()
+  const [currentUser, userExpenses, userBudgets, userIncome, userGoals, rules] =
+    await Promise.all([
+      db.select().from(user).where(eq(user.id, userId)).limit(1),
+      db.select().from(expense).where(eq(expense.userId, userId)),
+      db.select().from(budget).where(eq(budget.userId, userId)),
+      db.select().from(income).where(eq(income.userId, userId)),
+      db.select().from(goal).where(eq(goal.userId, userId)),
+      db.select().from(categoryRule).where(eq(categoryRule.userId, userId)),
+    ])
+  const memberships = await db
+    .select({ householdId: householdMember.householdId, role: householdMember.role, shareWeight: householdMember.shareWeight })
+    .from(householdMember)
+    .where(eq(householdMember.userId, userId))
+  return {
+    user: currentUser[0] ?? null,
+    expenses: userExpenses,
+    budgets: userBudgets,
+    incomes: userIncome,
+    goals: userGoals,
+    categoryRules: rules,
+    householdMemberships: memberships,
+    exportDate: new Date().toISOString(),
   }
 }
 
