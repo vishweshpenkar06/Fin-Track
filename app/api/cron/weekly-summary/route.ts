@@ -93,7 +93,7 @@ export async function GET(request: NextRequest) {
 
         emailsSent++
       } catch (error) {
-        console.error(`Failed to send weekly summary to ${u.email}:`, error)
+        console.error(`Failed to send weekly summary to user ${u.id}:`, error)
       }
     }
 

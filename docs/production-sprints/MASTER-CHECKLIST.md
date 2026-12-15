@@ -16,13 +16,13 @@ Progress: update the count line after each sprint checkpoint.
 - [x] **Checkpoint: 01-db-integrity** — Sprint 01
 
 ## 02-auth-security
-- [ ] Task 2.1 — Server-side guard for `(app)/*`
-- [ ] Task 2.2 — Rate limiting on abuse surfaces
-- [ ] Task 2.3 — Fail-fast env validation at boot
-- [ ] Task 2.4 — Upload & payload limits audit
-- [ ] Task 2.5 — Secrets & client-exposure audit
-- [ ] Task 2.6 — Security headers verify + CSP decision
-- [ ] **Checkpoint: 02-auth-security** — Sprint 02
+- [x] Task 2.1 — Server-side guard for `(app)/*`
+- [x] Task 2.2 — Rate limiting on abuse surfaces
+- [x] Task 2.3 — Fail-fast env validation at boot
+- [x] Task 2.4 — Upload & payload limits audit
+- [x] Task 2.5 — Secrets & client-exposure audit
+- [x] Task 2.6 — Security headers verify + CSP decision
+- [x] **Checkpoint: 02-auth-security** — Sprint 02
 
 ## 03-import-correctness
 - [ ] Task 3.1 — Real PDF line parser (B6)

@@ -95,6 +95,11 @@ export async function restoreBackup(raw: unknown) {
   const userId = await getUserId()
   await assertBackupAllowed(userId)
 
+  // Reject oversize payloads before validation work (Sprint 02 Task 2.4).
+  if (JSON.stringify(raw).length > 15 * 1024 * 1024) {
+    throw new Error('Backup file is too large to restore.')
+  }
+
   const parsed = backupDataSchema.safeParse(raw)
   if (!parsed.success) throw new Error('Backup file is invalid or corrupted.')
   const data = parsed.data

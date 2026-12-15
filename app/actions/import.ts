@@ -32,7 +32,8 @@ const sourceSchema = z.union([
   z.object({ kind: z.literal('csv'), text: z.string().min(1) }),
   z.object({
     kind: z.literal('pdf'),
-    base64: z.string().min(1),
+    // ~5 MB binary as base64; byte check below is authoritative
+    base64: z.string().min(1).max(7_340_032),
     password: z.string().max(200).optional(),
   }),
 ])
@@ -63,6 +64,10 @@ async function readSourceText(source: StatementSource): Promise<{ text: string; 
 
   try {
     const { text, pages } = await extractPdfText(new Uint8Array(bytes), source.password)
+    // Decompression guard: a small PDF must not expand into unbounded text.
+    if (Buffer.byteLength(text, 'utf8') > 10 * 1024 * 1024) {
+      throw new Error('Extracted PDF text is too large. Upload a CSV instead.')
+    }
     return { text, rows: pages }
   } catch (error) {
     const message = error instanceof Error ? error.message : ''

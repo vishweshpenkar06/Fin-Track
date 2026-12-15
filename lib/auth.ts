@@ -1,5 +1,8 @@
 import { betterAuth } from 'better-auth'
 import { pool } from '@/lib/db'
+import { assertRequiredEnv } from '@/lib/env'
+
+assertRequiredEnv()
 
 if (!process.env.BETTER_AUTH_SECRET) {
   throw new Error(
@@ -15,10 +18,22 @@ if (!process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET) {
 export const auth = betterAuth({
   database: pool,
   secret: process.env.BETTER_AUTH_SECRET,
+  // Production requires BETTER_AUTH_URL (assertRequiredEnv throws otherwise);
+  // localhost fallback is dev-only.
   baseURL: process.env.BETTER_AUTH_URL || 'http://localhost:3000',
   emailAndPassword: {
     enabled: true,
     autoSignIn: true,
+  },
+  // Built-in rate limiting (Sprint 02): generous global cap, tight auth caps.
+  rateLimit: {
+    enabled: true,
+    window: 60,
+    max: 100,
+    customRules: {
+      '/sign-in/email': { window: 60, max: 10 },
+      '/sign-up/email': { window: 60, max: 10 },
+    },
   },
   // Only register Google when credentials exist — registering it with
   // undefined clientId/secret makes sign-in error instead of being absent.

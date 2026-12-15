@@ -1,4 +1,4 @@
-import { pgTable, text, timestamp, boolean, numeric, date, jsonb, index, uniqueIndex, integer } from 'drizzle-orm/pg-core'
+import { pgTable, text, timestamp, boolean, numeric, date, jsonb, index, uniqueIndex, integer, bigint } from 'drizzle-orm/pg-core'
 
 // --- Better Auth required tables -------------------------------------------
 // Column names are camelCase to match Better Auth's defaults. Do not rename.
@@ -215,3 +215,12 @@ export const householdBudget = pgTable('household_budget', {
 }, (table) => [
   uniqueIndex('household_budget_household_category_month_unique').on(table.householdId, table.category, table.month),
 ])
+
+// Sprint 02: DB-backed fixed-window rate-limit counters (no Redis = Rs0).
+export const rateLimit = pgTable('rate_limit', {
+  key: text('key').primaryKey(),
+  // bigint: window start is ms-epoch (> int4 range)
+  windowStart: bigint('windowStart', { mode: 'number' }).notNull(),
+  count: integer('count').notNull().default(0),
+  updatedAt: timestamp('updatedAt').notNull().defaultNow(),
+})

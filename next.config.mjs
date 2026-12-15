@@ -36,6 +36,12 @@ const nextConfig = {
           key: 'Permissions-Policy',
           value: 'camera=(), microphone=(), geolocation=()',
         },
+        {
+          // Sprint 02 Task 2.6: report-only CSP first (docs/SECURITY.md).
+          // Enforce (drop -Report-Only) after a clean pilot week.
+          key: 'Content-Security-Policy-Report-Only',
+          value: "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'",
+        },
       ],
     },
   ],

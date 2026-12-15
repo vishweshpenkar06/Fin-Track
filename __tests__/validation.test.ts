@@ -202,3 +202,32 @@ describe('Calendar-date validation (Sprint 01 Task 1.1)', () => {
     expect(isoMonth.safeParse('2026-13').success).toBe(false)
   })
 })
+
+describe('Rate-limit window math (Sprint 02)', () => {
+  it('buckets timestamps into fixed windows', async () => {
+    const { windowStartFor } = await import('@/lib/rate-limit')
+    expect(windowStartFor(0, 60_000)).toBe(0)
+    expect(windowStartFor(59_999, 60_000)).toBe(0)
+    expect(windowStartFor(60_000, 60_000)).toBe(60_000)
+    expect(windowStartFor(3_600_001, 3_600_000)).toBe(3_600_000)
+  })
+})
+
+describe('Env fail-fast (Sprint 02)', () => {
+  it('throws in production when required vars are missing', async () => {
+    const { assertRequiredEnv } = await import('@/lib/env')
+    const { vi } = await import('vitest')
+    vi.stubEnv('NODE_ENV', 'production')
+    vi.stubEnv('DATABASE_URL', '')
+    vi.stubEnv('BETTER_AUTH_URL', '')
+    vi.stubEnv('CRON_SECRET', '')
+    vi.stubEnv('BETTER_AUTH_SECRET', 'x'.repeat(40))
+    expect(() => assertRequiredEnv()).toThrow(/DATABASE_URL/)
+    vi.unstubAllEnvs()
+  })
+  it('is a no-op outside production', async () => {
+    const { assertRequiredEnv } = await import('@/lib/env')
+    expect(process.env.NODE_ENV).not.toBe('production')
+    expect(() => assertRequiredEnv()).not.toThrow()
+  })
+})
