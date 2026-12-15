@@ -130,6 +130,16 @@ async function migrate() {
       ON household_budget ("householdId", category, month)
     `)
 
+    // Sprint 01+ numbered migrations (scripts/migrations/*.sql), in order.
+    const migrationsDir = path.join(__dirname, 'migrations')
+    if (fs.existsSync(migrationsDir)) {
+      const files = fs.readdirSync(migrationsDir).filter((f) => f.endsWith('.sql')).sort()
+      for (const file of files) {
+        console.log(`Applying ${file} ...`)
+        await pool.query(fs.readFileSync(path.join(migrationsDir, file), 'utf-8'))
+      }
+    }
+
     console.log('Money-OS schema migration complete.')
   } finally {
     await pool.end()

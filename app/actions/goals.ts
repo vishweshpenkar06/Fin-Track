@@ -6,11 +6,12 @@ import { goal } from '@/lib/db/schema'
 import { and, eq, desc } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
 import { getUserId } from '@/lib/auth-utils'
+import { isoDate } from '@/lib/validation'
 
 const addGoalSchema = z.object({
   name: z.string().min(1, 'Name is required').max(200),
   targetAmount: z.number().positive('Target must be positive'),
-  deadline: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  deadline: isoDate.optional(),
   category: z.string().max(100).optional(),
 })
 
@@ -18,7 +19,7 @@ const updateGoalSchema = z.object({
   name: z.string().min(1).max(200).optional(),
   targetAmount: z.number().positive().optional(),
   currentAmount: z.number().min(0).optional(),
-  deadline: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  deadline: isoDate.optional(),
   category: z.string().max(100).optional(),
 })
 

@@ -8,13 +8,13 @@ import { budget, expense } from '@/lib/db/schema'
 import { getUserId } from '@/lib/auth-utils'
 import { assertTransactionLimit } from '@/lib/billing/usage'
 import { incomingWins } from '@/lib/local/conflict'
+import { isoDate, isoMonth as month } from '@/lib/validation'
 
 const amount = z
   .string()
   .regex(/^\d+(\.\d{1,2})?$/, 'Invalid amount')
   .refine((v) => parseFloat(v) > 0, 'Amount must be positive')
-const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date')
-const month = z.string().regex(/^\d{4}-\d{2}$/, 'Invalid month')
+// isoDate/isoMonth imported from lib/validation (real calendar checks)
 
 const mutationSchema = z.discriminatedUnion('entity', [
   z.object({

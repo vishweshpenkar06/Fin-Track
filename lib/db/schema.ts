@@ -60,8 +60,10 @@ export const verification = pgTable('verification', {
 
 export const expense = pgTable('expense', {
   id: text('id').primaryKey(),
-  userId: text('userId').notNull(),
-  householdId: text('householdId'),
+  userId: text('userId')
+    .notNull()
+    .references(() => user.id, { onDelete: 'cascade' }),
+  householdId: text('householdId').references(() => household.id, { onDelete: 'set null' }),
   amount: numeric('amount').notNull(),
   category: text('category').notNull(),
   description: text('description'),
@@ -72,10 +74,13 @@ export const expense = pgTable('expense', {
   isRecurring: boolean('isRecurring').default(false),
   recurringFrequency: text('recurringFrequency'), // daily, weekly, monthly, yearly
   recurringEndDate: date('recurringEndDate'),
+  // Soft-delete tombstone (Sprint 04): stale offline upserts must not resurrect deleted rows.
+  deletedAt: timestamp('deletedAt'),
   createdAt: timestamp('createdAt').notNull().defaultNow(),
   updatedAt: timestamp('updatedAt').notNull().defaultNow(),
 }, (table) => [
   index('expense_userId_date_idx').on(table.userId, table.date),
+  index('expense_householdId_date_idx').on(table.householdId, table.date),
   index('expense_userId_category_idx').on(table.userId, table.category),
   index('expense_householdId_idx').on(table.householdId),
   uniqueIndex('expense_userId_importHash_unique').on(table.userId, table.importHash),
@@ -83,21 +88,27 @@ export const expense = pgTable('expense', {
 
 export const budget = pgTable('budget', {
   id: text('id').primaryKey(),
-  userId: text('userId').notNull(),
+  userId: text('userId')
+    .notNull()
+    .references(() => user.id, { onDelete: 'cascade' }),
   category: text('category').notNull(),
   limit: numeric('limit').notNull(),
   spent: numeric('spent').default('0'),
   month: text('month').notNull(),
   alerts: boolean('alerts').default(true),
+  deletedAt: timestamp('deletedAt'),
   createdAt: timestamp('createdAt').notNull().defaultNow(),
   updatedAt: timestamp('updatedAt').notNull().defaultNow(),
 }, (table) => [
   index('budget_userId_month_idx').on(table.userId, table.month),
+  uniqueIndex('budget_userId_category_month_unique').on(table.userId, table.category, table.month),
 ])
 
 export const income = pgTable('income', {
   id: text('id').primaryKey(),
-  userId: text('userId').notNull(),
+  userId: text('userId')
+    .notNull()
+    .references(() => user.id, { onDelete: 'cascade' }),
   amount: numeric('amount').notNull(),
   source: text('source').notNull(),
   date: date('date').notNull(),
@@ -116,7 +127,9 @@ export const income = pgTable('income', {
 // New: Financial goals
 export const goal = pgTable('goal', {
   id: text('id').primaryKey(),
-  userId: text('userId').notNull(),
+  userId: text('userId')
+    .notNull()
+    .references(() => user.id, { onDelete: 'cascade' }),
   name: text('name').notNull(),
   targetAmount: numeric('targetAmount').notNull(),
   currentAmount: numeric('currentAmount').default('0'),
@@ -131,7 +144,9 @@ export const goal = pgTable('goal', {
 // New: user category correction rules (applied before keyword/AI matching)
 export const categoryRule = pgTable('category_rule', {
   id: text('id').primaryKey(),
-  userId: text('userId').notNull(),
+  userId: text('userId')
+    .notNull()
+    .references(() => user.id, { onDelete: 'cascade' }),
   merchantPattern: text('merchantPattern').notNull(),
   category: text('category').notNull(),
   createdAt: timestamp('createdAt').notNull().defaultNow(),
@@ -144,7 +159,9 @@ export const categoryRule = pgTable('category_rule', {
 // New: detected recurring payment series
 export const recurringSeries = pgTable('recurring_series', {
   id: text('id').primaryKey(),
-  userId: text('userId').notNull(),
+  userId: text('userId')
+    .notNull()
+    .references(() => user.id, { onDelete: 'cascade' }),
   merchantPattern: text('merchantPattern').notNull(),
   category: text('category').notNull(),
   frequency: text('frequency').notNull(),
@@ -165,7 +182,9 @@ export const recurringSeries = pgTable('recurring_series', {
 export const household = pgTable('household', {
   id: text('id').primaryKey(),
   name: text('name').notNull(),
-  ownerId: text('ownerId').notNull(),
+  ownerId: text('ownerId')
+    .notNull()
+    .references(() => user.id, { onDelete: 'cascade' }),
   inviteCode: text('inviteCode').notNull().unique(),
   createdAt: timestamp('createdAt').notNull().defaultNow(),
   updatedAt: timestamp('updatedAt').notNull().defaultNow(),
@@ -174,7 +193,9 @@ export const household = pgTable('household', {
 export const householdMember = pgTable('household_member', {
   id: text('id').primaryKey(),
   householdId: text('householdId').notNull().references(() => household.id, { onDelete: 'cascade' }),
-  userId: text('userId').notNull(),
+  userId: text('userId')
+    .notNull()
+    .references(() => user.id, { onDelete: 'cascade' }),
   role: text('role').notNull().default('member'), // owner, member
   shareWeight: numeric('shareWeight').notNull().default('1'),
   createdAt: timestamp('createdAt').notNull().defaultNow(),

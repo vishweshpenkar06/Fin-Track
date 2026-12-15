@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { z } from 'zod'
 import { CATEGORIES } from '@/lib/categories'
+import { isoDate, isoMonth, isValidIsoDate, isValidMonth } from '@/lib/validation'
 
 // Replicate the validation schemas from server actions for testing
 const EXPENSE_CATEGORIES = CATEGORIES.filter(c => c !== 'Income') as unknown as [string, ...string[]]
@@ -9,7 +10,7 @@ const addExpenseSchema = z.object({
   amount: z.number().positive('Amount must be a positive number'),
   category: z.enum(EXPENSE_CATEGORIES, { message: 'Invalid category' }),
   description: z.string().max(500, 'Description must be 500 characters or fewer').optional(),
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be in YYYY-MM-DD format'),
+  date: isoDate,
   paymentMethod: z.string().max(50).optional(),
   receipt: z.string().max(2000).optional(),
 })
@@ -17,14 +18,14 @@ const addExpenseSchema = z.object({
 const addBudgetSchema = z.object({
   category: z.enum(EXPENSE_CATEGORIES, { message: 'Invalid category' }),
   limit: z.number().positive('Budget limit must be a positive number'),
-  month: z.string().regex(/^\d{4}-\d{2}$/, 'Month must be in YYYY-MM format'),
+  month: isoMonth,
   alerts: z.boolean().optional(),
 })
 
 const addIncomeSchema = z.object({
   amount: z.number().positive('Amount must be a positive number'),
   source: z.string().min(1, 'Source is required').max(200, 'Source must be 200 characters or fewer'),
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be in YYYY-MM-DD format'),
+  date: isoDate,
   description: z.string().max(500, 'Description must be 500 characters or fewer').optional(),
 })
 
@@ -182,5 +183,22 @@ describe('Income Validation', () => {
       description: 'Monthly salary',
     })
     expect(result.success).toBe(true)
+  })
+})
+
+
+describe('Calendar-date validation (Sprint 01 Task 1.1)', () => {
+  it.each(['2026-13-40', '2026-02-30', '2026-00-10', '2026-04-31', 'not-a-date', '2026/01/01'])(
+    'rejects impossible date %s',
+    (d) => { expect(isValidIsoDate(d)).toBe(false); expect(isoDate.safeParse(d).success).toBe(false) },
+  )
+  it.each(['2024-02-29', '2026-01-31', '2026-12-01'])('accepts real date %s', (d) => {
+    expect(isValidIsoDate(d)).toBe(true); expect(isoDate.safeParse(d).success).toBe(true)
+  })
+  it('rejects month 13 and accepts 01-12', () => {
+    expect(isValidMonth('2026-13')).toBe(false)
+    expect(isValidMonth('2026-00')).toBe(false)
+    expect(isValidMonth('2026-12')).toBe(true)
+    expect(isoMonth.safeParse('2026-13').success).toBe(false)
   })
 })

@@ -7,13 +7,13 @@ Progress: update the count line after each sprint checkpoint.
 - [ ] Sprint 00 read (baseline understood, pre-plan fixes NOT redone)
 
 ## 01-db-integrity
-- [ ] Task 1.1 — Calendar-date validation everywhere (B25)
-- [ ] Task 1.2 — Foreign keys to `user` with cascade (B1)
-- [ ] Task 1.3 — Unique budget per (user, category, month) (B2)
-- [ ] Task 1.4 — `getBudgets()` month-correct spent (B3)
-- [ ] Task 1.5 — Tombstone columns (foundation for Sprint 04, ≠ behavior yet)
-- [ ] Task 1.6 — Index + query audit for hot paths
-- [ ] **Checkpoint: 01-db-integrity** — Sprint 01
+- [x] Task 1.1 — Calendar-date validation everywhere (B25)
+- [x] Task 1.2 — Foreign keys to `user` with cascade (B1)
+- [x] Task 1.3 — Unique budget per (user, category, month) (B2)
+- [x] Task 1.4 — `getBudgets()` month-correct spent (B3)
+- [x] Task 1.5 — Tombstone columns (foundation for Sprint 04, ≠ behavior yet)
+- [x] Task 1.6 — Index + query audit for hot paths
+- [x] **Checkpoint: 01-db-integrity** — Sprint 01
 
 ## 02-auth-security
 - [ ] Task 2.1 — Server-side guard for `(app)/*`

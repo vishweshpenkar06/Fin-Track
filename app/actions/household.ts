@@ -12,9 +12,10 @@ import { EXPENSE_CATEGORIES } from '@/lib/categories'
 import { checkHouseholdLimit } from '@/lib/billing/limits'
 import { getUsageSummary } from '@/lib/billing/usage'
 import { computeSettlement, type SettlementSummary } from '@/lib/household/settle'
+import { isoMonth } from '@/lib/validation'
 
 const categorySchema = z.enum(EXPENSE_CATEGORIES as [string, ...string[]])
-const monthSchema = z.string().regex(/^\d{4}-\d{2}$/, 'Month must be YYYY-MM')
+const monthSchema = isoMonth
 
 async function getMembership(userId: string, householdId: string) {
   const [membership] = await db

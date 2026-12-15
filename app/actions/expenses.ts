@@ -11,6 +11,7 @@ import { formatLocalDate, getCurrentMonth } from '@/lib/date-utils'
 import { endOfMonth, parseISO } from 'date-fns'
 import { assertNewAccountAllowed, assertTransactionLimit } from '@/lib/billing/usage'
 import { upsertCategoryRule } from '@/lib/ai/user-rules'
+import { isoDate } from '@/lib/validation'
 
 const EXPENSE_CATEGORIES = CATEGORIES.filter(c => c !== 'Income') as unknown as [string, ...string[]]
 
@@ -18,7 +19,7 @@ const addExpenseSchema = z.object({
   amount: z.number().positive('Amount must be a positive number'),
   category: z.enum(EXPENSE_CATEGORIES, { message: 'Invalid category' }),
   description: z.string().max(500, 'Description must be 500 characters or fewer').optional(),
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be in YYYY-MM-DD format'),
+  date: isoDate,
   paymentMethod: z.string().max(50).optional(),
   receipt: z.string().max(2000).optional(),
 })
@@ -27,7 +28,7 @@ const updateExpenseSchema = z.object({
   amount: z.number().positive('Amount must be a positive number').optional(),
   category: z.enum(EXPENSE_CATEGORIES, { message: 'Invalid category' }).optional(),
   description: z.string().max(500, 'Description must be 500 characters or fewer').optional(),
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be in YYYY-MM-DD format').optional(),
+  date: isoDate.optional(),
   paymentMethod: z.string().max(50).optional(),
   receipt: z.string().max(2000).optional(),
 })

@@ -9,13 +9,14 @@ import { endOfMonth, parseISO } from 'date-fns'
 import { CATEGORIES } from '@/lib/categories'
 import { getUserId } from '@/lib/auth-utils'
 import { formatLocalDate } from '@/lib/date-utils'
+import { isoMonth } from '@/lib/validation'
 
 const BUDGET_CATEGORIES = CATEGORIES.filter(c => c !== 'Income') as unknown as [string, ...string[]]
 
 const addBudgetSchema = z.object({
   category: z.enum(BUDGET_CATEGORIES, { message: 'Invalid category' }),
   limit: z.number().positive('Budget limit must be a positive number'),
-  month: z.string().regex(/^\d{4}-\d{2}$/, 'Month must be in YYYY-MM format'),
+  month: isoMonth,
   alerts: z.boolean().optional(),
 })
 
@@ -40,12 +41,16 @@ export async function getBudgets(month?: string) {
 
   if (budgets.length === 0) return []
 
-  // Single grouped query instead of N+1
-  const monthStart = `${budgets[0].month}-01`
-  const monthEnd = formatLocalDate(endOfMonth(parseISO(monthStart)))
+  // Single grouped query instead of N+1, grouped per (month, category):
+  // previously spent was computed only for budgets[0].month and wrongly
+  // applied to budgets of every other month.
+  const months = [...new Set(budgets.map((b) => b.month))].sort()
+  const rangeStart = `${months[0]}-01`
+  const rangeEnd = formatLocalDate(endOfMonth(parseISO(`${months[months.length - 1]}-01`)))
 
   const spentResults = await db
     .select({
+      month: sql<string>`substr(${expense.date}::text, 1, 7)`,
       category: expense.category,
       spent: sql<string>`sum(${expense.amount}::numeric)`,
     })
@@ -53,20 +58,20 @@ export async function getBudgets(month?: string) {
     .where(
       and(
         eq(expense.userId, userId),
-        gte(expense.date, monthStart),
-        lte(expense.date, monthEnd)
+        gte(expense.date, rangeStart),
+        lte(expense.date, rangeEnd)
       )
     )
-    .groupBy(expense.category)
+    .groupBy(sql`substr(${expense.date}::text, 1, 7)`, expense.category)
 
-  const spentByCategory: Record<string, string> = {}
+  const spentByMonthCategory: Record<string, string> = {}
   for (const row of spentResults) {
-    spentByCategory[row.category] = row.spent
+    spentByMonthCategory[`${row.month}|${row.category}`] = row.spent
   }
 
   return budgets.map((b) => ({
     ...b,
-    spent: spentByCategory[b.category] ?? '0',
+    spent: spentByMonthCategory[`${b.month}|${b.category}`] ?? '0',
   }))
 }
 
@@ -85,18 +90,31 @@ export async function addBudget(data: {
 
   const userId = await getUserId()
 
-  const id = crypto.randomUUID()
-  await db.insert(budget).values({
-    id,
-    userId,
-    category: parsed.data.category,
-    limit: parsed.data.limit.toString(),
-    spent: '0',
-    month: parsed.data.month,
-    alerts: parsed.data.alerts ?? true,
-    createdAt: new Date(),
-    updatedAt: new Date(),
-  })
+  // Upsert on (userId, category, month): re-adding a budget updates its limit
+  // instead of creating a duplicate that double-counts the overview.
+  const [row] = await db
+    .insert(budget)
+    .values({
+      id: crypto.randomUUID(),
+      userId,
+      category: parsed.data.category,
+      limit: parsed.data.limit.toString(),
+      spent: '0',
+      month: parsed.data.month,
+      alerts: parsed.data.alerts ?? true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    })
+    .onConflictDoUpdate({
+      target: [budget.userId, budget.category, budget.month],
+      set: {
+        limit: parsed.data.limit.toString(),
+        alerts: parsed.data.alerts ?? true,
+        updatedAt: new Date(),
+      },
+    })
+    .returning({ id: budget.id })
+  const id = row.id
 
   revalidatePath('/budgets')
   revalidatePath('/dashboard')

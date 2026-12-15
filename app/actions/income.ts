@@ -9,18 +9,19 @@ import { getUserId } from '@/lib/auth-utils'
 import { assertTransactionLimit } from '@/lib/billing/usage'
 import { formatLocalDate, getCurrentMonth } from '@/lib/date-utils'
 import { endOfMonth, parseISO } from 'date-fns'
+import { isoDate } from '@/lib/validation'
 
 const addIncomeSchema = z.object({
   amount: z.number().positive('Amount must be a positive number'),
   source: z.string().min(1, 'Source is required').max(200, 'Source must be 200 characters or fewer'),
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be in YYYY-MM-DD format'),
+  date: isoDate,
   description: z.string().max(500, 'Description must be 500 characters or fewer').optional(),
 })
 
 const updateIncomeSchema = z.object({
   amount: z.number().positive('Amount must be a positive number').optional(),
   source: z.string().min(1, 'Source is required').max(200, 'Source must be 200 characters or fewer').optional(),
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be in YYYY-MM-DD format').optional(),
+  date: isoDate.optional(),
   description: z.string().max(500, 'Description must be 500 characters or fewer').optional(),
 })
 
